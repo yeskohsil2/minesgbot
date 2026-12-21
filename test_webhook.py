@@ -10,6 +10,11 @@ with patch.dict(os.environ, TELEGRAM_BOT_TOKEN="123456:test", SQLITE_DB_PATH=":m
 
 
 class WebhookTests(unittest.IsolatedAsyncioTestCase):
+    def test_local_settings(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(main, "WEBHOOK_URL", "https://example.org/webhook"):
+            self.assertRegex(main.WEBHOOK_SECRET, r"^[A-Za-z0-9_-]{32,256}$")
+            self.assertIn("/webhook", {route.resource.canonical for route in main.create_app().router.routes()})
+
     def test_invalid_config(self):
         with patch.dict(os.environ, WEBHOOK_URL="http://example.org/webhook", WEBHOOK_SECRET="x" * 32):
             with self.assertRaises(RuntimeError):

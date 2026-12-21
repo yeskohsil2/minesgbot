@@ -66,12 +66,15 @@ except ImportError:
         except Exception:
             pass
 
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+WEBHOOK_URL = ""
+WEBHOOK_SECRET = secrets.token_urlsafe(32)
+HOST = os.getenv("HOST", "0.0.0.0")
+PORT = int(os.getenv("PORT", "8080"))
+
 if not BOT_TOKEN:
-    raise RuntimeError(
-        "TELEGRAM_BOT_TOKEN is missing. Set it in the hosting panel's environment variables "
-        "or in a local .env file before starting the Telegram bot."
-    )
+    raise RuntimeError("Set BOT_TOKEN in main.py or TELEGRAM_BOT_TOKEN in the environment")
+
 BOT_USERNAME = os.getenv("BOT_USERNAME", "minesgbot")
 DEFAULT_ADMIN_IDS = [
     8626190241, 6650597854, 8710765073, 8114914996,
@@ -20726,12 +20729,12 @@ async def health(request):
 
 
 def create_app():
-    url = os.getenv("WEBHOOK_URL", "").strip()
+    url = os.getenv("WEBHOOK_URL", WEBHOOK_URL).strip()
     endpoint = urlsplit(url)
     if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.username is not None
             or endpoint.path != "/webhook" or endpoint.query or endpoint.fragment):
         raise RuntimeError("Set WEBHOOK_URL to https://your-domain/webhook")
-    secret = os.getenv("WEBHOOK_SECRET", "")
+    secret = os.getenv("WEBHOOK_SECRET", WEBHOOK_SECRET)
     if not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret):
         raise RuntimeError("WEBHOOK_SECRET must contain 32-256 letters, digits, underscores or hyphens")
 
@@ -20761,4 +20764,4 @@ dp.shutdown.register(on_shutdown)
 
 
 if __name__ == "__main__":
-    web.run_app(create_app(), host=os.getenv("HOST", "0.0.0.0"), port=int(os.getenv("PORT", "8080")))
+    web.run_app(create_app(), host=HOST, port=PORT)
