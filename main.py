@@ -66,15 +66,17 @@ except ImportError:
         except Exception:
             pass
 
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 WEBHOOK_URL = ""
 WEBHOOK_SECRET = secrets.token_urlsafe(32)
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
 
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 if not BOT_TOKEN:
-    raise RuntimeError("Set BOT_TOKEN in main.py or TELEGRAM_BOT_TOKEN in the environment")
-
+    raise RuntimeError(
+        "TELEGRAM_BOT_TOKEN is missing. Set it in the hosting panel's environment variables "
+        "or in a local .env file before starting the Telegram bot."
+    )
 BOT_USERNAME = os.getenv("BOT_USERNAME", "minesgbot")
 DEFAULT_ADMIN_IDS = [
     8626190241, 6650597854, 8710765073, 8114914996,
