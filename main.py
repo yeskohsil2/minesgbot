@@ -14,6 +14,10 @@ import time
 from collections import OrderedDict
 from functools import wraps
 from typing import Optional
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
+from aiohttp import web
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from aiogram import Bot, Dispatcher, types
@@ -62,7 +66,7 @@ except ImportError:
         except Exception:
             pass
 
-BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "9214807436:AAGIQDqh9kRf8cmXE5Bqzp2Cxrk-b-Xgadw").strip()
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 if not BOT_TOKEN:
     raise RuntimeError(
         "TELEGRAM_BOT_TOKEN is missing. Set it in the hosting panel's environment variables "
@@ -168,6 +172,26 @@ async def _telegram_api_middleware(make_request, bot_instance, method):
             if "message is not modified" in str(exc).lower():
                 return None
             raise
+
+
+async def acknowledge_game_action(callback):
+    try:
+        await callback.answer()
+    except Exception:
+        logging.warning("Failed to acknowledge game action", exc_info=True)
+
+
+@asynccontextmanager
+async def process_game_action(game, callback):
+    game["is_processing"] = True
+    try:
+        acknowledgment = asyncio.create_task(acknowledge_game_action(callback))
+        try:
+            yield
+        finally:
+            await acknowledgment
+    finally:
+        game["is_processing"] = False
 
 
 def _inline_filter(predicate):
@@ -7426,9 +7450,7 @@ async def process_scratch_cell(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-    try:
-        await callback.answer()
+    async with process_game_action(game, callback):
         game.setdefault("revealed", set()).add(idx)
         game["level"] = len(game["revealed"])
         game["moves_count"] = len(game["revealed"])
@@ -7439,8 +7461,6 @@ async def process_scratch_cell(callback: types.CallbackQuery):
         else:
             save_active_game_to_db(game_id, game)
             await show_scratch_grid_from_callback(callback, user_id, game_id)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data and c.data.startswith("scratch_openall_")))
@@ -7465,17 +7485,13 @@ async def process_scratch_openall(callback: types.CallbackQuery):
     if game.get("is_processing"):
         await callback.answer()
         return
-    game["is_processing"] = True
-    try:
-        await callback.answer()
+    async with process_game_action(game, callback):
         game["revealed"] = set(range(SCRATCH_CELLS_COUNT))
         game["level"] = SCRATCH_CELLS_COUNT
         game["moves_count"] = SCRATCH_CELLS_COUNT
         game["bet_placed"] = True
         settle_scratch_game(game_id, user_id)
         await show_scratch_grid_from_callback(callback, user_id, game_id, settled=True)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data and c.data.startswith("scratch_cancel_")))
@@ -10744,11 +10760,7 @@ async def process_tower_cell_click(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-
-    try:
-        await callback.answer()
-
+    async with process_game_action(game, callback):
         demo_round = bool(game.get("demo_mode") or DEMO_GAME_CONTEXT.get())
         if demo_round:
             safe_cells = game["mine_positions"][current_level]
@@ -10785,8 +10797,6 @@ async def process_tower_cell_click(callback: types.CallbackQuery):
 
         save_active_game_to_db(game_id, game)
         await show_tower_grid_from_callback(callback, user_id, game_id)
-    finally:
-        game["is_processing"] = False
 
 
 @_localized
@@ -11007,11 +11017,7 @@ async def process_tower_cashout(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-
-    try:
-        await callback.answer()
-
+    async with process_game_action(game, callback):
         game["game_over"] = True
         game["won"] = True
         game["cashed_out"] = True
@@ -11020,8 +11026,6 @@ async def process_tower_cashout(callback: types.CallbackQuery):
         remove_active_game_from_db(game_id)
 
         await show_tower_grid_from_callback(callback, user_id, game_id, won=True)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data.startswith("exit_tower_")))
@@ -11209,10 +11213,7 @@ async def process_qwak_cell_click(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-    try:
-        await callback.answer()
-
+    async with process_game_action(game, callback):
         is_mine = (not DEMO_GAME_CONTEXT.get()) and cell_idx in game["mine_positions"][current_level]
         game.setdefault("revealed", set()).add(global_idx)
         game["level"] = current_level + 1
@@ -11239,8 +11240,6 @@ async def process_qwak_cell_click(callback: types.CallbackQuery):
 
         save_active_game_to_db(game_id, game)
         await show_qwak_grid_from_callback(callback, user_id, game_id)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data.startswith("qwak_cashout_")))
@@ -11278,9 +11277,7 @@ async def process_qwak_cashout(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-    try:
-        await callback.answer()
+    async with process_game_action(game, callback):
         game["game_over"] = True
         game["won"] = True
         game["cashed_out"] = True
@@ -11288,8 +11285,6 @@ async def process_qwak_cashout(callback: types.CallbackQuery):
             del active_games[user_id]
         remove_active_game_from_db(game_id)
         await show_qwak_grid_from_callback(callback, user_id, game_id, won=True)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data.startswith("exit_qwak_")))
@@ -11402,11 +11397,7 @@ async def process_cell_click(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-
-    try:
-        await callback.answer()
-
+    async with process_game_action(game, callback):
         game["revealed"].add(cell_idx)
         game["level"] += 1
         game["moves_count"] = game.get("moves_count", 0) + 1
@@ -11432,8 +11423,6 @@ async def process_cell_click(callback: types.CallbackQuery):
 
         save_active_game_to_db(game_id, game)
         await show_mines_grid_from_callback(callback, user_id, game_id)
-    finally:
-        game["is_processing"] = False
 
 
 @_localized
@@ -11648,11 +11637,7 @@ async def process_cashout(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-
-    try:
-        await callback.answer()
-
+    async with process_game_action(game, callback):
         game["game_over"] = True
         game["won"] = True
         game["cashed_out"] = True
@@ -11661,8 +11646,6 @@ async def process_cashout(callback: types.CallbackQuery):
         remove_active_game_from_db(game_id)
 
         await show_mines_grid_from_callback(callback, user_id, game_id, won=True)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data.startswith("exit_game_")))
@@ -12117,11 +12100,7 @@ async def process_diamonds_cell_click(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-
-    try:
-        await callback.answer()
-
+    async with process_game_action(game, callback):
         is_mine = (not DEMO_GAME_CONTEXT.get()) and cell_idx in game["mine_positions"][current_level]
 
         game["revealed"].add(global_idx)
@@ -12149,8 +12128,6 @@ async def process_diamonds_cell_click(callback: types.CallbackQuery):
 
         save_active_game_to_db(game_id, game)
         await show_diamonds_grid_from_callback(callback, user_id, game_id)
-    finally:
-        game["is_processing"] = False
 
 
 @_localized
@@ -12371,11 +12348,7 @@ async def process_diamonds_cashout(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-
-    try:
-        await callback.answer()
-
+    async with process_game_action(game, callback):
         game["game_over"] = True
         game["won"] = True
         game["cashed_out"] = True
@@ -12384,8 +12357,6 @@ async def process_diamonds_cashout(callback: types.CallbackQuery):
         remove_active_game_from_db(game_id)
 
         await show_diamonds_grid_from_callback(callback, user_id, game_id, won=True)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data.startswith("exit_diamonds_")))
@@ -12757,9 +12728,7 @@ async def process_gold_cell(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-    try:
-        await callback.answer()
+    async with process_game_action(game, callback):
         mine_col = game["mine_positions"][current_level]
         is_mine = (not DEMO_GAME_CONTEXT.get()) and (cell_idx == mine_col)
 
@@ -12788,8 +12757,6 @@ async def process_gold_cell(callback: types.CallbackQuery):
 
         save_active_game_to_db(game_id, game)
         await show_gold_grid_from_message(callback, user_id, game_id)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data and c.data.startswith("gold_cashout_")))
@@ -12832,9 +12799,7 @@ async def process_gold_cashout(callback: types.CallbackQuery):
         await callback.answer()
         return
 
-    game["is_processing"] = True
-    try:
-        await callback.answer()
+    async with process_game_action(game, callback):
         game["game_over"] = True
         game["won"] = True
         game["cashed_out"] = True
@@ -12843,8 +12808,6 @@ async def process_gold_cashout(callback: types.CallbackQuery):
         remove_active_game_from_db(game_id)
 
         await show_gold_grid_from_message(callback, user_id, game_id, won=True)
-    finally:
-        game["is_processing"] = False
 
 
 @dp.callback_query(_inline_filter(lambda c: c.data and c.data.startswith("exit_gold_")))
@@ -20752,24 +20715,50 @@ async def on_startup(bot: Bot) -> None:
     asyncio.create_task(accrue_savings_task())
     asyncio.create_task(reset_daily_mp_limits_task())
     asyncio.create_task(p2p_rate_updater_task())
-    logging.info("Bot started in polling mode")
 
 
 async def on_shutdown(bot: Bot) -> None:
     await _stop_admin_logging()
-    logging.info("Bot polling stopped")
 
 
-async def main():
-    dp.startup.register(on_startup)
-    dp.shutdown.register(on_shutdown)
+async def health(request):
+    return web.Response(text="ok")
 
-    await bot.delete_webhook(drop_pending_updates=False)
-    await dp.start_polling(
-        bot,
-        allowed_updates=dp.resolve_used_update_types()
-    )
+
+def create_app():
+    url = os.getenv("WEBHOOK_URL", "").strip()
+    endpoint = urlsplit(url)
+    if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.username is not None
+            or endpoint.path != "/webhook" or endpoint.query or endpoint.fragment):
+        raise RuntimeError("Set WEBHOOK_URL to https://your-domain/webhook")
+    secret = os.getenv("WEBHOOK_SECRET", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret):
+        raise RuntimeError("WEBHOOK_SECRET must contain 32-256 letters, digits, underscores or hyphens")
+
+    async def register_webhook(app):
+        registered = await bot.set_webhook(
+            url=url,
+            secret_token=secret,
+            allowed_updates=dp.resolve_used_update_types(),
+            drop_pending_updates=False,
+        )
+        if not registered:
+            raise RuntimeError("Telegram did not register the webhook")
+        logging.info("Telegram webhook registered")
+
+    app = web.Application()
+    app.router.add_get("/health", health)
+    setup_application(app, dp, bot=bot)
+    app.on_startup.append(register_webhook)
+    SimpleRequestHandler(
+        dispatcher=dp, bot=bot, secret_token=secret, handle_in_background=True
+    ).register(app, path=endpoint.path)
+    return app
+
+
+dp.startup.register(on_startup)
+dp.shutdown.register(on_shutdown)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    web.run_app(create_app(), host=os.getenv("HOST", "0.0.0.0"), port=int(os.getenv("PORT", "8080")))
