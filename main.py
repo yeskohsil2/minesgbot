@@ -257,6 +257,15 @@ CREATE TABLE IF NOT EXISTS games_history (
     created_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS telegram_updates (
+    bot_id INTEGER NOT NULL,
+    update_id INTEGER NOT NULL,
+    event_key TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, update_id),
+    UNIQUE (bot_id, event_key)
+);
+
 CREATE TABLE IF NOT EXISTS game_stats (
     user_id INTEGER PRIMARY KEY,
     mines INTEGER DEFAULT 0,
@@ -561,6 +570,7 @@ SQLITE_INDEXES = (
     'CREATE INDEX IF NOT EXISTS idx_users_games ON users(games DESC)',
     'CREATE INDEX IF NOT EXISTS idx_users_lost ON users(lost DESC)',
     'CREATE INDEX IF NOT EXISTS idx_chat_members_chat ON chat_members(chat_id, user_id)',
+    'CREATE INDEX IF NOT EXISTS idx_telegram_updates_time ON telegram_updates(received_at)',
     'CREATE INDEX IF NOT EXISTS idx_games_history_user ON games_history(user_id, id DESC)',
     'CREATE INDEX IF NOT EXISTS idx_transfers_sender ON transfers_history(sender_id, id DESC)',
     'CREATE INDEX IF NOT EXISTS idx_transfers_receiver ON transfers_history(receiver_id, id DESC)',
@@ -876,6 +886,35 @@ def _event_read_cache(function):
                 asyncio.get_running_loop().call_soon(_clear_event_reads, scope)
         return value
     return wrapped
+
+
+@dp.update.outer_middleware()
+async def deduplicate_updates(handler, event: types.Update, data):
+    if event.message:
+        key = f"message:{event.message.chat.id}:{event.message.message_id}"
+    elif event.callback_query:
+        key = f"callback:{event.callback_query.id}"
+    elif event.pre_checkout_query:
+        key = f"checkout:{event.pre_checkout_query.id}"
+    else:
+        key = f"update:{event.update_id}"
+
+    now = int(time.time())
+    with conn:
+        conn.execute(
+            "DELETE FROM telegram_updates WHERE rowid IN "
+            "(SELECT rowid FROM telegram_updates WHERE received_at < ? LIMIT 100)",
+            (now - 86400,),
+        )
+        inserted = conn.execute(
+            "INSERT INTO telegram_updates (bot_id, update_id, event_key, received_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (data["bot"].id, event.update_id, key, now),
+        ).rowcount
+    if not inserted:
+        logging.info("Skipped duplicate Telegram update %s", event.update_id)
+        return
+    return await handler(event, data)
 
 
 @dp.update.outer_middleware()
