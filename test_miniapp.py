@@ -1,0 +1,145 @@
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from urllib.parse import quote, urlencode, urlsplit
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+with patch.dict(os.environ, TELEGRAM_BOT_TOKEN="123456:test", SQLITE_DB_PATH=":memory:"):
+    import main
+
+
+def signed_data(uid, age=0):
+    fields = {
+        "auth_date": str(int(time.time()) - age),
+        "user": json.dumps({"id": uid, "first_name": "Иван & Co", "username": f"user{uid}"}, ensure_ascii=False),
+    }
+    key = hmac.digest(b"WebAppData", main.BOT_TOKEN.encode(), "sha256")
+    text = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    fields["hash"] = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+    return urlencode(fields)
+
+
+def headers(uid):
+    return {"X-Telegram-Init-Data": quote(signed_data(uid))}
+
+
+class MiniAppTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.db = main.SQLiteConnection(":memory:")
+        self.addCleanup(self.db.close)
+        self.enterContext(patch.object(main, "conn", self.db))
+        self.enterContext(patch.object(main, "cursor", self.db.cursor()))
+        self.enterContext(patch.dict(main._identity_cache, clear=True))
+        self.enterContext(patch.dict(main._known_names, clear=True))
+        self.enterContext(patch.dict(main._known_usernames, clear=True))
+        app = web.Application()
+        main.register_miniapp(app, urlsplit("https://example.org:8443/webhook"))
+        self.arena = app[main.ARENA]
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def test_assets_and_authentication(self):
+        self.assertEqual(main.miniapp_button().web_app.url, "https://example.org:8443/app")
+        self.assertEqual(main.miniapp_button(True).web_app.url, "https://example.org:8443/app?view=tasks")
+        html = await (await self.client.get("/app")).text()
+        filename = re.search(r'/indexapp_[0-9a-f]+\.js', html)[0]
+        self.assertIn("initWebSocket", await (await self.client.get(filename)).text())
+        for ip, status in (("151.106.6.50", 200), ("78.154.103.27", 403)):
+            response = await self.client.get("/indexapp_mines.js", headers={"CF-Connecting-IP": ip})
+            self.assertEqual(response.status, status)
+        for fields in ({"X-User-Id": "21"}, {"X-Telegram-Init-Data": quote(signed_data(21, 90000))},
+                       {"X-Telegram-Init-Data": quote(signed_data(21) + "x")}):
+            self.assertEqual((await self.client.get("/api/me", headers=fields)).status, 401)
+        response = await self.client.get("/api/me", headers=headers(21))
+        self.assertEqual((await response.json())["user"]["first_name"], "Иван & Co")
+
+    async def test_bot_buttons(self):
+        user = {"id": 815, "is_bot": False, "first_name": "Иван", "language_code": "ru"}
+        with patch.object(main.bot.session, "make_request", return_value=True) as api:
+            for i, command in enumerate(["/app", "/earn", "/arena", "/start arena", "/start earn"], 900):
+                message = {"message_id": i, "from": user, "date": 1700000000, "text": command,
+                           "chat": {"id": user["id"], "type": "private"}}
+                await main.dp.feed_raw_update(main.bot, {"update_id": i, "message": message})
+                api.assert_awaited_once()
+                keyboard = api.await_args.args[1].reply_markup
+                url = keyboard.inline_keyboard[0][0].web_app.url
+                self.assertEqual(url, "https://example.org:8443/app" + ("?view=tasks" if "earn" in command else ""))
+                api.reset_mock()
+
+    async def test_round(self):
+        profile = await self.client.get("/api/me", headers=headers(41))
+        cookie = profile.cookies["arena_session"].value
+        ws = await self.client.ws_connect("/ws/arena", headers={"Cookie": f"arena_session={cookie}"})
+        await ws.send_str("ping")
+        self.assertEqual((await ws.receive_json(timeout=2))["round"]["status"], "waiting")
+        for uid in (41, 42):
+            self.assertEqual((await self.client.get("/api/me", headers=headers(uid))).status, 200)
+            with self.db:
+                self.db.execute("UPDATE users SET balance=5000 WHERE user_id=?", (uid,))
+            response = await self.client.post("/rounds/1/join", headers=headers(uid),
+                                              json={"amount": 1500, "user_id": 999})
+            self.assertEqual(response.status, 200)
+        for path, amount in (("/rounds/2/join", 1000), ("/rounds/1/join", 9000), ("/rounds/1/join", -1)):
+            response = await self.client.post(path, headers=headers(41), json={"amount": amount})
+            self.assertEqual(response.status, 400)
+        self.assertEqual(self.db.execute("SELECT SUM(balance) FROM users").fetchone()[0], 7000)
+        arena = main.ArenaEngine()
+        self.assertEqual(arena.current_round["totalBank"], 3000)
+        arena.current_round["statusStartedAt"] -= 20
+        arena.advance()
+        self.assertEqual(arena.current_round["status"], "live")
+        arena.current_round["statusStartedAt"] -= 10
+        arena.advance()
+        self.assertEqual(main.ArenaEngine().current_round["status"], "finished")
+        self.assertEqual(self.db.execute("SELECT SUM(balance) FROM users").fetchone()[0], 10000)
+        res = await self.client.get("/api/arena/history", headers=headers(41))
+        item = (await res.json())["history"][0]
+        res = await self.client.get("/api/arena/replay/1", headers=headers(42))
+        self.assertEqual((await res.json())["round"], item)
+        self.assertEqual(hashlib.sha256(f'1:{item["serverSeed"]}'.encode()).hexdigest(), item["roundHash"])
+        await ws.close()
+
+    async def test_promotions(self):
+        with self.db:
+            self.db.execute("INSERT INTO users(user_id, mp_balance) VALUES (51, 9)")
+        message = SimpleNamespace(answer=AsyncMock())
+        with (
+            patch.object(main.bot, "get_chat", return_value=SimpleNamespace(id=-10052)),
+            patch.object(main.bot, "get_chat_member", return_value=SimpleNamespace(status="administrator")),
+        ):
+            await main.finalize_p2p_promotion_creation(
+                message, 51, "Аня", {"price": 3, "subs": 1}, -10052, "Канал", "promo_test",
+            )
+        self.assertEqual(main.get_user(51)["mp_balance"], 6)
+        for uid in (51, 52, 53):
+            tasks = (await (await self.client.get("/api/tasks", headers=headers(uid))).json())["tasks"]
+            self.assertEqual(any(t["id"] == "p2p_1" for t in tasks), uid != 51)
+
+        async def claim(uid):
+            return await self.client.post("/api/tasks/check", headers=headers(uid), json={"task_id": "p2p_1"})
+
+        async def subscribed(uid, target):
+            await asyncio.sleep(0.01)
+            return True
+
+        with patch.object(main, "check_user_subscribed", return_value=False):
+            self.assertEqual((await claim(52)).status, 400)
+        with patch.object(main, "check_user_subscribed", subscribed), patch.object(main.bot, "send_message") as notify:
+            self.assertEqual((await claim(51)).status, 409)
+            result = await asyncio.gather(claim(52), claim(53))
+            self.assertEqual(sorted(res.status for res in result), [200, 409])
+            self.assertEqual((await claim(52)).status, 409)
+            notify.assert_awaited_once()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM user_completed_tasks").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT SUM(mp_balance) FROM users").fetchone()[0], 9)
+        self.assertEqual(self.db.execute("SELECT is_active FROM p2p_promotions").fetchone()[0], 0)
