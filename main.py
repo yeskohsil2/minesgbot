@@ -276,7 +276,8 @@ CREATE TABLE IF NOT EXISTS game_stats (
     football INTEGER DEFAULT 0,
     roulette INTEGER DEFAULT 0,
     twentyone INTEGER DEFAULT 0,
-    gold INTEGER DEFAULT 0
+    gold INTEGER DEFAULT 0,
+    snowflakes INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS transfers_history (
@@ -2244,7 +2245,15 @@ def add_game_history(user_id, game_type, bet, result, win_amount=0, created_at_s
             VALUES (?, ?, ?, ?, ?, ?)
         ''', (user_id, game_type, bet, result, win_amount, created_at_str))
         
-        cursor.execute('INSERT INTO game_stats (user_id) VALUES (?) ON CONFLICT (user_id) DO NOTHING', (user_id,))
+        snowflakes = 0
+        if result == "win" and secrets.randbelow(4) == 0:
+            snowflakes = 1 + secrets.randbelow(3)
+
+        cursor.execute("""
+            INSERT INTO game_stats (user_id, snowflakes) VALUES (?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET snowflakes = game_stats.snowflakes + excluded.snowflakes
+            WHERE excluded.snowflakes > 0
+        """, (user_id, snowflakes))
         if game_type in ["mines", "tower", "qwak", "diamonds", "crash", "slots", "bowling", "dice", "coin", "chest", "fishing", "scratch", "roulette", "darts", "basketball", "football", "twentyone", "gold"]:
             try:
                 cursor.execute(f'UPDATE game_stats SET {game_type} = {game_type} + 1 WHERE user_id = ?', (user_id,))
@@ -2259,7 +2268,8 @@ def add_game_history(user_id, game_type, bet, result, win_amount=0, created_at_s
         except Exception:
             pass
     except Exception:
-        pass
+        conn.rollback()
+        logging.exception("Failed to record game for user %s", user_id)
 
 
 @_event_read_cache
@@ -4464,6 +4474,44 @@ async def process_checks_back(callback: types.CallbackQuery):
     except Exception:
         pass
 
+
+
+@dp.message(Command("newyear"))
+@_localized
+async def cmd_newyear(message: types.Message):
+    user = message.from_user
+    row = conn.execute("SELECT snowflakes FROM game_stats WHERE user_id = ?", (user.id,)).fetchone()
+    balance = row[0] if row else 0
+    text = _lf(
+        '<tg-emoji emoji-id="5289599503194661657">❄️</tg-emoji> {0},<i> с новым годом!</i>\n\n'
+        'У тебя на балансе <b>{1}</b><tg-emoji emoji-id="5449449325434266744">❄️</tg-emoji>',
+        (get_user_mention(user.id, user.first_name), balance),
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=_l("Обменник"),
+            callback_data="newyear_exchange",
+            icon_custom_emoji_id="5377336227533969892",
+            style="danger",
+        )],
+        [InlineKeyboardButton(text=_l("Что это?"), callback_data="newyear_info")],
+    ])
+    await message.answer(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+
+
+@dp.callback_query(_inline_filter(lambda c: c.data == "newyear_exchange"))
+@_localized
+async def newyear_exchange(callback: types.CallbackQuery):
+    await callback.answer(_l("❗️ Обменник ещё не доступен"), show_alert=True)
+
+
+@dp.callback_query(_inline_filter(lambda c: c.data == "newyear_info"))
+@_localized
+async def newyear_info(callback: types.CallbackQuery):
+    await callback.answer(
+        _l("Это новогодний ивент! За победы в играх можно получить снежинки. Позже их можно будет обменять на призы!"),
+        show_alert=True,
+    )
 
 
 @dp.message(Command("start"))
