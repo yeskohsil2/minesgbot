@@ -22,6 +22,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command
+from aiogram.filters.chat_member_updated import ChatMemberUpdatedFilter, JOIN_TRANSITION
 from aiogram.types import (
     InlineKeyboardMarkup, InlineKeyboardButton,
     ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove,
@@ -35,7 +36,7 @@ from localization import (
     language_context as _language_context, telegram_language as _telegram_language,
 )
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
 
 MSK_TZ = timezone(timedelta(hours=3))
 
@@ -255,6 +256,17 @@ CREATE TABLE IF NOT EXISTS games_history (
     result TEXT,
     win_amount INTEGER DEFAULT 0,
     created_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS join_verifications (
+    chat_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    token TEXT UNIQUE NOT NULL,
+    question INTEGER,
+    correct INTEGER,
+    deadline REAL,
+    notice_id INTEGER,
+    PRIMARY KEY (chat_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS telegram_updates (
@@ -570,6 +582,7 @@ SQLITE_INDEXES = (
     'CREATE INDEX IF NOT EXISTS idx_users_games ON users(games DESC)',
     'CREATE INDEX IF NOT EXISTS idx_users_lost ON users(lost DESC)',
     'CREATE INDEX IF NOT EXISTS idx_chat_members_chat ON chat_members(chat_id, user_id)',
+    'CREATE INDEX IF NOT EXISTS idx_pending_verifications ON join_verifications(user_id) WHERE deadline IS NULL',
     'CREATE INDEX IF NOT EXISTS idx_telegram_updates_time ON telegram_updates(received_at)',
     'CREATE INDEX IF NOT EXISTS idx_games_history_user ON games_history(user_id, id DESC)',
     'CREATE INDEX IF NOT EXISTS idx_transfers_sender ON transfers_history(sender_id, id DESC)',
@@ -4014,6 +4027,222 @@ async def show_recent_games_menu(message_or_callback, user_id, user_name, page=1
             )
 
 
+JOIN_QUESTIONS = (
+    ("Кого обычно доят на ферме?", "Корову", "Кота", "Собаку", "Тюленя"),
+    ("Что пчёлы делают из нектара?", "Мёд", "Сыр", "Хлеб", "Соль"),
+    ("Сколько сторон у треугольника?", "Три", "Две", "Четыре", "Пять"),
+    ("Что показывает время?", "Часы", "Компас", "Весы", "Линейка"),
+    ("У кого есть хобот?", "У слона", "У жирафа", "У волка", "У зайца"),
+    ("Какой месяц идёт после декабря?", "Январь", "Март", "Ноябрь", "Февраль"),
+    ("Что получается, когда лёд тает?", "Вода", "Песок", "Снег", "Камень"),
+    ("Какая планета ближе всего к Солнцу?", "Меркурий", "Земля", "Марс", "Венера"),
+    ("Сколько дней в неделе?", "Семь", "Шесть", "Пять", "Восемь"),
+    ("Чем измеряют температуру?", "Термометром", "Весами", "Часами", "Компасом"),
+)
+
+
+def verification_question(user, previous=None):
+    index = secrets.choice([i for i in range(len(JOIN_QUESTIONS)) if i != previous])
+    question, *answers = JOIN_QUESTIONS[index]
+    correct = answers[0]
+    secrets.SystemRandom().shuffle(answers)
+    token = secrets.token_urlsafe(12)
+    buttons = [
+        InlineKeyboardButton(text=answer, callback_data=f"verify:{token}:{i}", style="primary")
+        for i, answer in enumerate(answers)
+    ]
+    text = (
+        f'{get_user_mention(user.id, user.first_name)}, <i>пройди верификацию и сможешь писать в чат.</i>\n\n'
+        f'<blockquote>«{question}»</blockquote>\nНа проверку даётся 1 минута.'
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[buttons[:2], buttons[2:]])
+    return token, index, answers.index(correct), text, keyboard
+
+
+async def set_join_permissions(chat_id, user_id, allowed):
+    permissions = types.ChatPermissions(**{name: allowed for name in types.ChatPermissions.model_fields})
+    return await bot.restrict_chat_member(
+        chat_id=chat_id, user_id=user_id, permissions=permissions,
+        use_independent_chat_permissions=True, until_date=0,
+    )
+
+
+def clear_verification(token):
+    with conn:
+        conn.execute("DELETE FROM join_verifications WHERE token = ?", (token,))
+
+
+async def send_verification(user, row):
+    token, question, correct, text, keyboard = verification_question(user)
+    with conn:
+        claimed = conn.execute(
+            "UPDATE join_verifications SET token = ?, question = ?, correct = ?, deadline = ? "
+            "WHERE token = ? AND user_id = ? AND deadline IS NULL",
+            (token, question, correct, time.time() + 60, row["token"], user.id),
+        ).rowcount
+    if not claimed:
+        return False
+    try:
+        sent = await bot.send_message(user.id, text, parse_mode=ParseMode.HTML, reply_markup=keyboard)
+        if not sent:
+            raise RuntimeError("Verification delivery failed")
+    except (TelegramAPIError, RuntimeError):
+        with conn:
+            conn.execute(
+                "UPDATE join_verifications SET token = ?, deadline = NULL WHERE token = ?",
+                (row["token"], token),
+            )
+        return False
+    with conn:
+        conn.execute("UPDATE join_verifications SET deadline = ? WHERE token = ?", (time.time() + 60, token))
+    if row["notice_id"]:
+        try:
+            await bot.delete_message(row["chat_id"], row["notice_id"])
+        except TelegramAPIError:
+            logging.warning("Could not remove verification notice in %s", row["chat_id"])
+    return True
+
+
+@dp.chat_member(ChatMemberUpdatedFilter(JOIN_TRANSITION))
+async def verify_join(event: types.ChatMemberUpdated):
+    member = event.new_chat_member
+    user = member.user
+    chat_id = event.chat.id
+    if event.chat.type != "supergroup" or user.is_bot or member.status != "member":
+        return
+    try:
+        if not await set_join_permissions(chat_id, user.id, False):
+            return
+    except TelegramAPIError:
+        logging.exception("Cannot restrict new member in chat %s", chat_id)
+        return
+
+    token = secrets.token_urlsafe(12)
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO join_verifications (chat_id, user_id, token) VALUES (?, ?, ?)",
+            (chat_id, user.id, token),
+        )
+    row = conn.execute("SELECT * FROM join_verifications WHERE token = ?", (token,)).fetchone()
+    if await send_verification(user, row):
+        return
+    try:
+        username = (await bot.me()).username
+        button = InlineKeyboardButton(
+            text="Пройти проверку", style="primary", url=f"https://t.me/{username}?start=verify_{token}"
+        )
+        notice = await bot.send_message(
+            chat_id, "Новому участнику нужно пройти проверку в личных сообщениях.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]),
+        )
+        if not notice:
+            raise RuntimeError("Verification notice failed")
+    except (TelegramAPIError, RuntimeError):
+        logging.exception("Could not deliver verification in chat %s", chat_id)
+        return
+    with conn:
+        conn.execute("UPDATE join_verifications SET notice_id = ? WHERE token = ?", (notice.message_id, token))
+
+
+@dp.chat_member()
+async def cancel_verification(event: types.ChatMemberUpdated):
+    if event.from_user.id != bot.id or event.new_chat_member.status in ("left", "kicked"):
+        with conn:
+            conn.execute(
+                "DELETE FROM join_verifications WHERE chat_id = ? AND user_id = ?",
+                (event.chat.id, event.new_chat_member.user.id),
+            )
+
+
+@dp.message(Command("verify"))
+async def recover_verification(message: types.Message):
+    if message.chat.type != "private":
+        return
+    rows = conn.execute(
+        "SELECT * FROM join_verifications WHERE user_id = ? AND deadline IS NULL",
+        (message.from_user.id,),
+    ).fetchall()
+    if not rows:
+        await message.answer("Нет новых проверок. Если вопрос уже пришёл, ответь на него в течение минуты.")
+        return
+    for row in rows:
+        if not await send_verification(message.from_user, row):
+            await message.answer("Не удалось отправить вопрос. Попробуй ещё раз.")
+
+
+async def start_verification(message, token):
+    row = conn.execute(
+        "SELECT * FROM join_verifications WHERE token = ? AND user_id = ?",
+        (token, message.from_user.id),
+    ).fetchone()
+    if not row:
+        await message.answer("Эта ссылка недействительна или предназначена другому участнику.")
+    elif not await send_verification(message.from_user, row):
+        await message.answer("Не удалось отправить вопрос. Попробуй ещё раз.")
+
+
+@dp.callback_query(_inline_filter(lambda c: c.data and c.data.startswith("verify:")))
+async def answer_verification(callback: types.CallbackQuery):
+    match = re.fullmatch(r"verify:([\w-]{16}):([0-3])", callback.data)
+    if not match or not callback.message or callback.message.chat.type != "private":
+        await callback.answer("Проверка недоступна.")
+        return
+    token, choice = match.groups()
+    user = callback.from_user
+    row = conn.execute(
+        "SELECT * FROM join_verifications WHERE token = ? AND user_id = ? AND deadline IS NOT NULL",
+        (token, user.id),
+    ).fetchone()
+    if not row:
+        await callback.answer("Этот вопрос уже недействителен.")
+        return
+    if row["correct"] is None:
+        await callback.answer("Ответ уже проверяется.")
+        return
+    if time.time() >= row["deadline"]:
+        clear_verification(token)
+        await callback.answer("Время вышло.", show_alert=True)
+        await callback.message.edit_text("Время вышло. Обратись к администратору чата.")
+        return
+    if int(choice) != row["correct"]:
+        new_token, question, correct, text, keyboard = verification_question(user, row["question"])
+        with conn:
+            conn.execute(
+                "UPDATE join_verifications SET token = ?, question = ?, correct = ? WHERE token = ?",
+                (new_token, question, correct, token),
+            )
+        await callback.answer("Неверно. Попробуй ещё раз!")
+        await callback.message.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=keyboard)
+        return
+
+    with conn:
+        conn.execute("UPDATE join_verifications SET correct = NULL WHERE token = ?", (token,))
+    try:
+        member = await bot.get_chat_member(row["chat_id"], user.id)
+        if (
+            not member or member.status != "restricted" or not member.is_member
+            or member.can_send_messages or member.until_date.timestamp() != 0
+        ):
+            clear_verification(token)
+            await callback.answer("Права в чате изменились. Обратись к администратору.", show_alert=True)
+            return
+        if not conn.execute("SELECT 1 FROM join_verifications WHERE token = ?", (token,)).fetchone():
+            await callback.answer("Проверка уже недействительна.")
+            return
+        unlocked = await set_join_permissions(row["chat_id"], user.id, True)
+    except TelegramAPIError:
+        logging.exception("Could not restore chat permissions in %s", row["chat_id"])
+        unlocked = False
+    if not unlocked:
+        with conn:
+            conn.execute("UPDATE join_verifications SET correct = ? WHERE token = ?", (row["correct"], token))
+        await callback.answer("Не удалось снять ограничение. Попробуй ещё раз.", show_alert=True)
+        return
+    clear_verification(token)
+    await callback.answer()
+    await callback.message.edit_text("✅ Проверка пройдена! Теперь ты можешь писать в чат.")
+
+
 @dp.message(Command("history", "история", "історія", "тарих"))
 @dp.message(_inline_filter(lambda message: message.text and message.text.strip().lower() in ["история", "недавние игры", "игры история", "история игр", "history", "recent games", "game history", "історія", "історія ігор", "тарих", "ойындар тарихы"]))
 @_localized
@@ -4566,6 +4795,9 @@ async def cmd_start(message: types.Message):
     parts = message.text.split()
     if len(parts) > 1:
         payload = parts[1].strip()
+        if payload.startswith("verify_"):
+            await start_verification(message, payload[7:])
+            return
         if payload.startswith("ref_"):
             try:
                 referrer_id = int(payload.replace("ref_", ""))
