@@ -84,6 +84,14 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/api/me", headers=headers(21))
         self.assertEqual((await response.json())["user"]["first_name"], "Иван & Co")
 
+    async def test_winter_assets(self):
+        for name, content_type in (("anon.png", "image/png"), ("snow.svg", "image/svg+xml")):
+            response = await self.client.get("/static/" + name)
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.content_type, content_type)
+            self.assertIn("max-age=86400", response.headers["Cache-Control"])
+            self.assertEqual(await response.read(), (main.JS_ROOT / "public" / name).read_bytes())
+
     async def test_page_metadata(self):
         page = await self.client.get("/app", headers={"User-Agent": "curl/8.0"})
         html = await page.text()

@@ -2,7 +2,7 @@ const byId = id => document.getElementById(id);
 const animationFiles = new Map();
 const animationPlayers = new Map();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-let maskAvatar = "";
+const maskAvatar = "/static/anon.png";
 let crashRound = null;
 let myCrashBet = null;
 let crashPending = false;
@@ -20,7 +20,7 @@ function animationData(name) {
 }
 
 async function syncAnimation(el) {
-    const visible = () => !document.hidden && (el.dataset.anim === "mask" || el.getClientRects().length > 0);
+    const visible = () => !document.hidden && el.getClientRects().length > 0;
     let player = animationPlayers.get(el);
     if (!visible()) {
         player?.pause();
@@ -37,12 +37,6 @@ async function syncAnimation(el) {
         player.setSubframe(false);
         animationPlayers.set(el, player);
         player.goToAndStop(45, true);
-        if (name === "mask") {
-            const svg = el.querySelector("svg").cloneNode(true);
-            svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-            maskAvatar = "data:image/svg+xml," + encodeURIComponent(svg.outerHTML);
-            document.querySelectorAll("img[data-mask]").forEach(img => img.src = maskAvatar);
-        }
     }
     if (reducedMotion.matches) return;
     if (name === "rocket") player.play();
@@ -77,6 +71,7 @@ function renderPlayingCounts(playing) {
 
 byId("profile-settings").onclick = function () {
     openModal("modal-settings");
+    syncGameArt();
     byId("modal-settings").querySelector(".bb").focus();
 };
 
@@ -253,7 +248,17 @@ async function showCrashProof(item = crashRound) {
         "✓ Хеш и результат совпадают · " + crashMultiplier(point) : "Результат не совпадает";
 }
 
+const renderedLists = new WeakMap();
+
+function listChanged(container, items) {
+    const key = JSON.stringify(items);
+    if (renderedLists.get(container) === key) return false;
+    renderedLists.set(container, key);
+    return true;
+}
+
 function renderCrashPlayers(players) {
+    if (!listChanged(byId("crash-players"), players)) return;
     byId("crash-count").textContent = players.length;
     byId("crash-players").innerHTML = players.map(p => `
         <div class="ad">

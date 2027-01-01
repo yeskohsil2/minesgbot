@@ -22234,10 +22234,12 @@ def register_game_assets(app):
                             headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=86400"})
 
     async def frontend(request):
-        return web.FileResponse(root / request.match_info["file"], headers={"Cache-Control": "no-cache"})
+        name = request.match_info["file"]
+        cache = "public, max-age=86400" if name in ("snow.svg", "anon.png") else "no-cache"
+        return web.FileResponse(root / name, headers={"Cache-Control": cache})
 
     app.router.add_get(r"/animations/{name:[a-z]+}.json", animation)
-    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|m\.css|logo\.svg|lottie_light\.min\.js}", frontend)
+    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|anon\.png|snow\.svg|m\.css|logo\.svg|lottie_light\.min\.js}", frontend)
 
 
 def register_miniapp(app, endpoint):

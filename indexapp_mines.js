@@ -220,7 +220,7 @@ function renderUserHeader() {
     const pUser = byId("profile-username");
     if (pUser) pUser.textContent = state.user.username ? `@${state.user.username}` : `ID: ${state.user.id}`;
     const pAv = byId("profile-avatar");
-    if (pAv) pAv.src = state.user.avatar;
+    if (pAv && pAv.getAttribute("src") !== state.user.avatar) pAv.src = state.user.avatar;
 }
 function switchView(tabName) {
     state.tab = tabName;
@@ -540,7 +540,7 @@ function renderArenaRound(round, playing) {
     }
     if (round.status === "live" && (prevStatus !== "live" || prevId !== round.id)) {
         animateArenaBall(round);
-    } else if (round.status === "waiting" || round.status === "launching") {
+    } else if ((prevStatus !== round.status || prevId !== round.id) && (round.status === "waiting" || round.status === "launching")) {
         hideArenaBall();
         state.animId = "";
     }
@@ -550,39 +550,64 @@ function renderArenaRound(round, playing) {
         fetchUserProfile();
     }
 }
+const zoneData = new WeakMap();
+const zoneSize = new ResizeObserver(entries => {
+    for (const {target} of entries) drawZones(target, zoneData.get(target));
+});
+
 function renderZones(zones, containerId) {
     const container = byId(containerId);
-    if (!container) return;
-    const field = container.closest(".arena-field");
-    if (!zones || zones.length === 0) {
-        container.innerHTML = "";
-        if (field) field.classList.remove("K");
-        return;
-    }
-    if (field) field.classList.add("K");
-    let html = "";
-    zones.forEach(z => {
-        const lx = z.labelX != null ? z.labelX : z.width / 2;
-        const ly = z.labelY != null ? z.labelY : z.height / 2;
-        const innerLeft = ((lx - z.x) / z.width * 100).toFixed(2);
-        const innerTop  = ((ly - z.y) / z.height * 100).toFixed(2);
-        html += `
-            <div class="D" style="left:${z.x}%;top:${z.y}%;width:${z.width}%;height:${z.height}%;background-color:${z.color};">
-                <div class="E"></div>
-                <div class="F" style="left:${innerLeft}%;top:${innerTop}%;">
-                    ${playerImage(z, "G")}
-                    <div class="H">${escapeHtml(z.name)}</div>
-                    <div class="I">${z.share}%</div>
-                </div>
-            </div>
-        `;
+    if (!container || !listChanged(container, zones)) return;
+    const first = !zoneData.has(container);
+    zoneData.set(container, zones || []);
+    if (first) zoneSize.observe(container);
+    else drawZones(container, zones || []);
+}
+
+function shareText(share, count) {
+    if (share == null) return "—";
+    if (share === 0) return "<0.01%";
+    if (share === 100 && count > 1) return ">99.99%";
+    return share + "%";
+}
+
+function drawZones(container, zones) {
+    const field = container.closest(".A");
+    const legend = byId(container.id.replace("-zones", "-legend"));
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (!width || !height) return;
+    field.classList.toggle("K", zones.length > 0);
+    const markers = [];
+    const rows = [];
+    const tiles = zones.map(z => {
+        const w = width * z.width / 100;
+        const h = height * z.height / 100;
+        const name = escapeHtml(z.name);
+        const share = escapeHtml(shareText(z.share, zones.length));
+        const small = w < 84 || h < 108 || (z.y === 0 && h < 176 && container.id === "arena-zones");
+        if (small) {
+            const avatar = playerImage(z, "cR", "border-color:" + z.color);
+            rows.push(`<div>${avatar}<strong>${name}</strong><b>${share}</b></div>`);
+            const x = Math.max(22, Math.min(width - 22, width * z.x / 100 + w / 2));
+            const top = container.id === "arena-zones" && (x < 120 || x > width - 105) ? 62 : 22;
+            const y = Math.max(top, Math.min(height - 22, height * z.y / 100 + h / 2));
+            if (!markers.some(m => Math.hypot(m.x - x, m.y - y) < 37)) {
+                markers.push({x, y, avatar});
+            }
+        }
+        const label = small ? "" : `<div class="F">${playerImage(z, "G")}<div class="H">${name}</div><div class="I">${share}</div></div>`;
+        return `<div class="D" style="left:${z.x}%;top:${z.y}%;width:${z.width}%;height:${z.height}%;background-color:${z.color}"><div class="E"></div>${label}</div>`;
     });
-    container.innerHTML = html;
+    container.innerHTML = tiles.join("") + markers.map(m =>
+        `<span class="cS" style="left:${m.x}px;top:${m.y}px">${m.avatar}</span>`
+    ).join("");
+    legend.innerHTML = rows.join("");
 }
 function renderPlayersList(players) {
     const list = byId("arena-players-list") || byId("arena-players");
     const countEl = byId("arena-players-count");
-    if (!list) return;
+    if (!list || !listChanged(list, players)) return;
     if (!players || players.length === 0) {
         list.innerHTML = `<div class="al">Пока нет ставок в текущем раунде</div>`;
         if (countEl) countEl.textContent = "0";
@@ -602,7 +627,7 @@ function renderPlayersList(players) {
                 </div>
                 <div class="ai">
                     <div class="aj">${formatNumber(p.bet)} m¢</div>
-                    <div class="ak">${p.share}% шанс</div>
+                    <div class="ak">${escapeHtml(shareText(p.share, players.length))} шанс</div>
                 </div>
             </div>
         `;
@@ -706,7 +731,7 @@ async function openHistoryModal() {
                         ${playerImage(w, "bg", "border-color:" + (w.color || "#22c55e"))}
                         <div>
                             <div class="bh">🏆 ${escapeHtml(w.name || 'Победитель')}</div>
-                            <div class="bi">#${item.roundId} · ${escapeHtml(item.createdAt || '')} · ${w.share || 0}%</div>
+                            <div class="bi">#${item.roundId} · ${escapeHtml(item.createdAt || '')} · ${escapeHtml(shareText(w.share, item.players?.length))}</div>
                         </div>
                     </div>
                     <div class="bj">
@@ -733,7 +758,7 @@ async function openReplayModal(roundId) {
         state.replayRound = data.round;
         const w = data.round.winner || {};
         if (banner) {
-            banner.textContent = `🏆 Победитель: ${w.name || 'Игрок'} (${w.share || 0}% шанс) · Банк: ${formatNumber(data.round.totalBank)} m¢`;
+            banner.textContent = `🏆 Победитель: ${w.name || 'Игрок'} (${shareText(w.share, data.round.players?.length)} шанс) · Банк: ${formatNumber(data.round.totalBank)} m¢`;
         }
         renderZones(data.round.zones, "replay-zones");
         const stage = byId("replay-stage");
