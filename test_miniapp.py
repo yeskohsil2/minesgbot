@@ -166,7 +166,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.db.execute("INSERT INTO users(user_id,balance) VALUES (?,1000)", (uid,))
         res = await self.client.get("/api/pick", headers=auth)
         self.assertEqual((await res.json())["id"], 0)
-        for amount in (0, 99, 300001, 1.5, True, "500"):
+        for amount in (0, 99, 2**53, 1.5, True, "500"):
             res = await self.client.post("/api/pick/play", headers=auth, json={"amount": amount, "id": 1})
             self.assertEqual(res.status, 400)
         body = {"amount": 100, "id": 1, "speed": 3, "seed": 0, "payout": 1000000}
@@ -186,6 +186,26 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status, 409)
         self.assertEqual(main.user_stat(uid)["pick"], 1)
         self.assertEqual(main.get_user(uid)["balance"], 1004)
+
+    async def test_pick_full_balance(self):
+        self.enterContext(patch.object(main, "ref_game"))
+        uid, amount = 1103, 12000000
+        with self.db:
+            self.db.execute("INSERT INTO users(user_id,balance) VALUES (?,?)", (uid, amount))
+        url = "/api/pick/play"
+        auth = headers(uid)
+        res = await self.client.post(url, headers=auth, json={"amount": amount + 1, "id": 1})
+        self.assertEqual(res.status, 409)
+        body = {"amount": amount, "id": 1}
+        with patch.object(main.secrets, "randbits", return_value=2):
+            res = await self.client.post(url, headers=auth, json=body)
+        self.assertEqual(res.status, 200)
+        data = await res.json()
+        self.assertEqual(data["last"]["bet"], amount)
+        self.assertEqual(data["last"]["payout"], 12480000)
+        self.assertEqual(data["balance"], 12480000)
+        retry = await self.client.post(url, headers=auth, json=body)
+        self.assertEqual((await retry.json())["balance"], data["balance"])
 
     async def test_pick_pity(self):
         self.enterContext(patch.object(main, "ref_game"))

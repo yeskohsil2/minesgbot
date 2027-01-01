@@ -6731,7 +6731,7 @@ class PickGame:
 		return{'id':0,'misses':0,'limit':0,'last':None,'recent':[]}
 	async def play(self,uid,body):
 		amt=body.get('amount');sp=body.get('speed',1);num=body.get('id')
-		if type(amt)is not int or not 100<=amt<=300000:raise web.HTTPBadRequest(text='Ставка от 100 до 300 000 m¢')
+		if type(amt)is not int or not 100<=amt<=9007199254740991:raise web.HTTPBadRequest(text='Укажи целую ставку от 100 m¢')
 		if type(sp)is not int or sp not in(1,2,3)or type(num)is not int or num<1:raise web.HTTPBadRequest(text='Проверь номер раунда и скорость')
 		if is_du(uid):raise web.HTTPForbidden(text='Для участия отключи деморежим в боте')
 		st=self.state(uid)
@@ -6741,7 +6741,7 @@ class PickGame:
 		st2=st['misses']if amt<=st['limit']else 0;se=secrets.randbits(32);self.pending.add(uid)
 		try:res=await asyncio.to_thread(self.simulate,se,st2>=7)
 		finally:self.pending.remove(uid)
-		pa=min(10000000,amt*res['mult']//100);mi=st2+1 if res['outcome']=='cross'else 0;start=time.time();end=start+(1.3,1,.66)[sp-1]+res['ticks']/(60*sp);res.update(seed=se,guaranteed=st2>=7,speed=sp,bet=amt,payout=pa,start=start,end=end);st={'id':num,'misses':mi,'limit':amt if mi else 0,'last':res,'recent':[res['mult'],*st['recent'][:9]]};st3='win'if pa>amt else'draw'if pa==amt else'lose'
+		pa=min(9007199254740991,amt*res['mult']//100);mi=st2+1 if res['outcome']=='cross'else 0;start=time.time();end=start+(1.3,1,.66)[sp-1]+res['ticks']/(60*sp);res.update(seed=se,guaranteed=st2>=7,speed=sp,bet=amt,payout=pa,start=start,end=end);st={'id':num,'misses':mi,'limit':amt if mi else 0,'last':res,'recent':[res['mult'],*st['recent'][:9]]};st3='win'if pa>amt else'draw'if pa==amt else'lose'
 		with conn:
 			pa2=conn.execute('UPDATE users SET balance=balance-?+?, games=games+1, lost=lost+?, max_balance=MAX(COALESCE(max_balance,0),balance-?+?) WHERE user_id=? AND balance>=?',(amt,pa,max(0,amt-pa),amt,pa,uid,amt)).rowcount
 			if not pa2:raise web.HTTPConflict(text='Недостаточно mCoin')
