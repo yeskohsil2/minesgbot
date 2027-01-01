@@ -108,11 +108,96 @@ byId("privacy-toggle").onclick = async function () {
     }
 };
 
+const dock = document.querySelector(".co");
+const tabs = [...dock.querySelectorAll("button")];
+let currentTab = 0;
+let grip = null;
+let skipClick = false;
+let expandTimer;
+let lastY = window.scrollY;
+
+function slideTo(pos) {
+    dock.style.setProperty("--A", pos);
+    tabs.forEach((button, i) => button.classList.toggle("l", i === Math.round(pos)));
+}
+
+function expandDock() {
+    clearTimeout(expandTimer);
+    dock.classList.remove("cM");
+}
+
+window.addEventListener("scroll", () => {
+    const y = Math.max(0, window.scrollY);
+    if (y > lastY && !grip && y > 8) {
+        dock.classList.add("cM");
+        clearTimeout(expandTimer);
+        expandTimer = setTimeout(expandDock, 650);
+    } else if (y < lastY) {
+        expandDock();
+    }
+    lastY = y;
+}, {passive: true});
+
+function moveGrip(x) {
+    const first = tabs[0].getBoundingClientRect();
+    const pos = Math.min(tabs.length - 1, Math.max(0, (x - first.left) / first.width - 0.5));
+    const next = Math.round(pos);
+    if (next !== grip.index) triggerHaptic("light");
+    grip.index = next;
+    dock.classList.add("cN");
+    slideTo(pos);
+}
+
+dock.addEventListener("pointerdown", e => {
+    const button = e.target.closest("button");
+    if (!button || !e.isPrimary || e.button !== 0 || grip) return;
+    skipClick = false;
+    expandDock();
+    button.setPointerCapture(e.pointerId);
+    grip = {id: e.pointerId, x: e.clientX, index: null};
+    grip.timer = setTimeout(() => moveGrip(grip.x), 180);
+});
+
+dock.addEventListener("pointermove", e => {
+    if (grip?.id !== e.pointerId) return;
+    if (grip.index === null && Math.abs(e.clientX - grip.x) < 5) return;
+    clearTimeout(grip.timer);
+    moveGrip(e.clientX);
+});
+
+function releaseGrip(e) {
+    if (!grip || (e.pointerId != null && grip.id !== e.pointerId)) return;
+    clearTimeout(grip.timer);
+    const index = grip.index;
+    grip = null;
+    if (index === null) return;
+    skipClick = true;
+    dock.classList.remove("cN");
+    if (e.type === "pointerup" && index !== currentTab) {
+        switchView(tabs[index].id.slice(4));
+    } else {
+        slideTo(currentTab);
+    }
+}
+
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    dock.addEventListener(event, releaseGrip);
+}
+window.addEventListener("blur", releaseGrip);
+dock.addEventListener("contextmenu", e => e.preventDefault());
+dock.addEventListener("click", e => {
+    const button = e.target.closest("button");
+    if (button && !(skipClick && e.detail)) switchView(button.id.slice(4));
+    skipClick = false;
+});
+
 function selectGameTab(tab) {
     const nav = ["tasks", "profile"].includes(tab) ? tab : "games";
     const selected = byId("tab-" + nav);
-    selected.classList.add("l");
-    document.querySelector(".co").style.setProperty("--A", ["games","tasks","profile"].indexOf(nav));
+    currentTab = tabs.indexOf(selected);
+    expandDock();
+    slideTo(currentTab);
+    tabs.forEach(button => button.setAttribute("aria-current", button === selected ? "page" : "false"));
     if (!reducedMotion.matches) animationPlayers.get(selected.querySelector("[data-anim]"))?.goToAndPlay(0, true);
     cancelAnimationFrame(crashFrame);
     if (arenaWs?.readyState === WebSocket.OPEN) arenaWs.send(tab === "crash" ? "crash" : "leave_crash");

@@ -225,11 +225,8 @@ function renderUserHeader() {
 function switchView(tabName) {
     state.tab = tabName;
     document.querySelectorAll(".panel, .k").forEach(el => el.classList.remove("l"));
-    document.querySelectorAll(".aw").forEach(el => el.classList.remove("l"));
     const targetPanel = byId(`panel-${tabName}`) || byId(`games-${tabName}-view`) || byId(`view-${tabName}`);
-    const targetTab = document.querySelector(`.aw[data-tab="${tabName}"]`) || byId(`tab-${tabName}`);
     if (targetPanel) targetPanel.classList.add("l");
-    if (targetTab) targetTab.classList.add("l");
     selectGameTab(tabName);
     if (tabName === "tasks") {
         loadTasks();
