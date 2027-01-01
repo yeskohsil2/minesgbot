@@ -47,7 +47,7 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
 
 JS_ROOT = Path(__file__).resolve().parent
-JS_FILES = ("public/games.js", "indexapp_mines.js")
+JS_FILES = ("public/shaft.js", "public/games.js", "public/pick.js", "indexapp_mines.js")
 
 
 def js_map(code):
@@ -92,10 +92,11 @@ def deobfuscate_js(bundle, output):
     if not path.is_file():
         raise ValueError("Для этой сборки нет локальной карты исходников")
     mapping = json.loads(path.read_text(encoding="utf-8"))
-    if mapping["sources"] != list(JS_FILES) or len(mapping["sourcesContent"]) != len(JS_FILES):
+    names = tuple(mapping["sources"])
+    if names not in (JS_FILES, ("public/games.js", "indexapp_mines.js")) or len(mapping["sourcesContent"]) != len(names):
         raise ValueError("Неизвестный формат карты исходников")
     output.mkdir(mode=0o700)
-    for name, source in zip(JS_FILES, mapping["sourcesContent"]):
+    for name, source in zip(names, mapping["sourcesContent"]):
         target = output / name
         target.parent.mkdir(exist_ok=True)
         target.write_bytes(source.encode("utf-8"))
@@ -340,6 +341,14 @@ CREATE TABLE IF NOT EXISTS anonymous_players (
     user_id INTEGER PRIMARY KEY
 );
 
+CREATE TABLE IF NOT EXISTS pick_state (
+    user_id INTEGER PRIMARY KEY,
+    ends REAL NOT NULL,
+    data TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS pick_ends ON pick_state(ends);
+
 CREATE TABLE IF NOT EXISTS crash_current (
     id INTEGER PRIMARY KEY,
     state TEXT NOT NULL
@@ -387,6 +396,7 @@ CREATE TABLE IF NOT EXISTS game_stats (
     qwak INTEGER DEFAULT 0,
     diamonds INTEGER DEFAULT 0,
     crash INTEGER DEFAULT 0,
+    pick INTEGER DEFAULT 0,
     slots INTEGER DEFAULT 0,
     bowling INTEGER DEFAULT 0,
     dice INTEGER DEFAULT 0,
@@ -2405,7 +2415,7 @@ def record_game_result(user_id, game_type, bet, result, win_amount, created_at_s
         ON CONFLICT(user_id) DO UPDATE SET snowflakes = game_stats.snowflakes + excluded.snowflakes
         WHERE excluded.snowflakes > 0
     """, (user_id, snowflakes))
-    if game_type in ["mines", "tower", "qwak", "diamonds", "crash", "slots", "bowling", "dice", "coin", "chest", "fishing", "scratch", "roulette", "darts", "basketball", "football", "twentyone", "gold"]:
+    if game_type in ["pick", "mines", "tower", "qwak", "diamonds", "crash", "slots", "bowling", "dice", "coin", "chest", "fishing", "scratch", "roulette", "darts", "basketball", "football", "twentyone", "gold"]:
         try:
             cursor.execute(f'UPDATE game_stats SET {game_type} = {game_type} + 1 WHERE user_id = ?', (user_id,))
         except Exception:
@@ -2437,10 +2447,10 @@ def add_game_history(user_id, game_type, bet, result, win_amount=0, created_at_s
 @_event_read_cache
 def get_user_stats(user_id):
     try:
-        cursor.execute('SELECT mines, tower, COALESCE(qwak, 0), diamonds, crash, slots, bowling, COALESCE(dice, 0), COALESCE(coin, 0), COALESCE(chest, 0), COALESCE(fishing, 0), COALESCE(scratch, 0), COALESCE(roulette, 0), darts, basketball, football, COALESCE(twentyone, 0), COALESCE(gold, 0) FROM game_stats WHERE user_id = ?', (user_id,))
+        cursor.execute('SELECT mines, tower, COALESCE(qwak, 0), diamonds, crash, slots, bowling, COALESCE(dice, 0), COALESCE(coin, 0), COALESCE(chest, 0), COALESCE(fishing, 0), COALESCE(scratch, 0), COALESCE(roulette, 0), darts, basketball, football, COALESCE(twentyone, 0), COALESCE(gold, 0), COALESCE(pick, 0) FROM game_stats WHERE user_id = ?', (user_id,))
         row = cursor.fetchone()
         if row:
-            mines, tower, qwak, diamonds, crash, slots, bowling, dice, coin, chest, fishing, scratch, roulette, darts, basketball, football, twentyone, gold = row
+            mines, tower, qwak, diamonds, crash, slots, bowling, dice, coin, chest, fishing, scratch, roulette, darts, basketball, football, twentyone, gold, pick = row
             qwak = qwak or 0
             slots = slots or 0
             bowling = bowling or 0
@@ -2455,12 +2465,12 @@ def get_user_stats(user_id):
             football = football or 0
             twentyone = twentyone or 0
             gold = gold or 0
-            total = mines + tower + qwak + diamonds + crash + slots + bowling + dice + coin + chest + fishing + scratch + roulette + darts + basketball + football + twentyone + gold
+            total = mines + tower + qwak + diamonds + crash + slots + bowling + dice + coin + chest + fishing + scratch + roulette + darts + basketball + football + twentyone + gold + pick
             return {
                 "mines": mines, "tower": tower, "qwak": qwak, "diamonds": diamonds, "crash": crash,
                 "slots": slots, "bowling": bowling, "dice": dice, "coin": coin, "chest": chest, "fishing": fishing, "scratch": scratch, "roulette": roulette,
                 "darts": darts, "basketball": basketball,
-                "football": football, "twentyone": twentyone, "gold": gold, "total": total
+                "football": football, "twentyone": twentyone, "gold": gold, "pick": pick, "total": total
             }
         else:
             cursor.execute('SELECT games FROM users WHERE user_id = ?', (user_id,))
@@ -4390,6 +4400,7 @@ async def process_history_stats(callback: types.CallbackQuery):
 
     text = (
         _lf('{0}\n<tg-emoji emoji-id="5431577498364158238">📊</tg-emoji><b>СТАТИСТИКА ПО ИГРАМ</b>\n<code>·····················</code>\n<blockquote expandable>\n<tg-emoji emoji-id="5469654973308476699">💣</tg-emoji> Мины: {1}\n<tg-emoji emoji-id="5283080528818360566">🚀</tg-emoji> Краш: {2}\n🛕 Башня: {3}\n🐸 Квак: {4}\n💠 Алмазы: {5}\n🌼 Золото: {6}\n🎰 Слоты: {7}\n🎳 Боулинг: {8}\n🎲 Кубик: {9}\n🪙 Монетка: {10}\n🧰 Сундук: {11}\n🎣 Рыбалка: {12}\n🎫 Скретч: {13}\n🎱 Рулетка: {14}\n🎯 Дартс: {15}\n🏀 Баскетбол: {16}\n⚽ Футбол: {17}\n🃏 21 (Очко): {18}\n<code>·····················</code>\n🕹 Сыграно: {19} игр\n</blockquote>', (_fmt(user_link, '', -1), _fmt(stats['mines'], '', -1), _fmt(stats['crash'], '', -1), _fmt(stats['tower'], '', -1), _fmt(stats.get('qwak', 0), '', -1), _fmt(stats['diamonds'], '', -1), _fmt(stats.get('gold', 0), '', -1), _fmt(stats.get('slots', 0), '', -1), _fmt(stats.get('bowling', 0), '', -1), _fmt(stats.get('dice', 0), '', -1), _fmt(stats.get('coin', 0), '', -1), _fmt(stats.get('chest', 0), '', -1), _fmt(stats.get('fishing', 0), '', -1), _fmt(stats.get('scratch', 0), '', -1), _fmt(stats.get('roulette', 0), '', -1), _fmt(stats.get('darts', 0), '', -1), _fmt(stats.get('basketball', 0), '', -1), _fmt(stats.get('football', 0), '', -1), _fmt(stats.get('twentyone', 0), '', -1), _fmt(stats['total'], '', -1)))
+        + f"\n⛏️ Кирка · {stats.get('pick', 0)}"
     )
 
     keyboard = InlineKeyboardMarkup(
@@ -4451,6 +4462,7 @@ async def process_history_games(callback: types.CallbackQuery):
         "diamonds": ("💠", _l('Алмазы')),
         "gold": ("🌼", _l('Золото')),
         "crash": ("🚀", _l('Краш')),
+        "pick": ("⛏️", _l('Кирка')),
         "slots": ("🎰", _l('Слоты')),
         "bowling": ("🎳", _l('Боулинг')),
         "dice": ("🎲", _l('Кубик')),
@@ -15991,6 +16003,7 @@ async def cmd_get(message: types.Message):
         "qwak": ("🐸", _l('Квак')),
         "diamonds": ("💠", _l('Алмазы')),
         "crash": ("🚀", _l('Краш')),
+        "pick": ("⛏️", _l('Кирка')),
         "slots": ("🎰", _l('Слоты')),
         "bowling": ("🎳", _l('Боулинг')),
         "dice": ("🎲", _l('Кубик')),
@@ -20102,7 +20115,7 @@ def miniapp_button(tasks=False, private=True):
 async def cmd_arena(message: types.Message):
     button = miniapp_button(private=message.chat.type == "private")
     await message.answer(
-        "🎮 Игры · Краш и Арена",
+        "🎮 Игры · Краш, Арена и Кирка",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]),
     )
 
@@ -22056,10 +22069,97 @@ async def miniapp_check_task(request):
     return web.json_response({"success": True, "mp_balance": updated[0], "message": f"Начислено {reward} MP"})
 
 
+class PickGame:
+    def __init__(self):
+        self.source = (JS_ROOT / "public/shaft.js").read_text(encoding="utf-8")
+        self.active = dict(conn.execute("SELECT user_id, ends FROM pick_state WHERE ends > ?", (time.time(),)))
+        self.pending = set()
+
+    def count(self):
+        now = time.time()
+        self.active = {uid: end for uid, end in self.active.items() if end > now}
+        return len(self.active)
+
+    def simulate(self, seed, guaranteed):
+        import quickjs
+
+        engine = quickjs.Context()
+        engine.eval(self.source)
+        return json.loads(engine.eval("Shaft.result")(seed, guaranteed))
+
+    def state(self, uid):
+        row = conn.execute("SELECT data FROM pick_state WHERE user_id = ?", (uid,)).fetchone()
+        if row:
+            return json.loads(row[0])
+        return {"id": 0, "misses": 0, "limit": 0, "last": None, "recent": []}
+
+    async def play(self, uid, body):
+        amount = body.get("amount")
+        speed = body.get("speed", 1)
+        number = body.get("id")
+        if type(amount) is not int or not 100 <= amount <= 300000:
+            raise web.HTTPBadRequest(text="Ставка от 100 до 300 000 m¢")
+        if type(speed) is not int or speed not in (1, 2, 3) or type(number) is not int or number < 1:
+            raise web.HTTPBadRequest(text="Проверь номер раунда и скорость")
+        if is_demo_user(uid):
+            raise web.HTTPForbidden(text="Для участия отключи деморежим в боте")
+        state = self.state(uid)
+        if number == state["id"] and amount == state["last"]["bet"] and speed == state["last"]["speed"]:
+            return state
+        if number != state["id"] + 1 or uid in self.pending or self.active.get(uid, 0) > time.time():
+            raise web.HTTPConflict(text="Дождись завершения раунда")
+        if get_user(uid)["balance"] < amount:
+            raise web.HTTPConflict(text="Недостаточно mCoin")
+        streak = state["misses"] if amount <= state["limit"] else 0
+        seed = secrets.randbits(32)
+        self.pending.add(uid)
+        try:
+            result = await asyncio.to_thread(self.simulate, seed, streak >= 7)
+        finally:
+            self.pending.remove(uid)
+        payout = min(10000000, amount * result["mult"] // 100)
+        misses = streak + 1 if result["outcome"] == "cross" else 0
+        start = time.time()
+        end = start + (1.3, 1, .66)[speed - 1] + result["ticks"] / (60 * speed)
+        result.update(seed=seed, guaranteed=streak >= 7, speed=speed, bet=amount,
+                      payout=payout, start=start, end=end)
+        state = {"id": number, "misses": misses, "limit": amount if misses else 0, "last": result,
+                 "recent": [result["mult"], *state["recent"][:9]]}
+        status = "win" if payout > amount else "draw" if payout == amount else "lose"
+        with conn:
+            paid = conn.execute(
+                "UPDATE users SET balance=balance-?+?, games=games+1, lost=lost+?, "
+                "max_balance=MAX(COALESCE(max_balance,0),balance-?+?) WHERE user_id=? AND balance>=?",
+                (amount, payout, max(0, amount - payout), amount, payout, uid, amount),
+            ).rowcount
+            if not paid:
+                raise web.HTTPConflict(text="Недостаточно mCoin")
+            conn.execute("INSERT OR REPLACE INTO pick_state(user_id,ends,data) VALUES(?,?,?)",
+                         (uid, end, json.dumps(state)))
+            record_game_result(uid, "pick", amount, status, payout)
+        self.active[uid] = end
+        schedule_game_referrals(uid, status, max(0, amount - payout))
+        return state
+
+
+PICK = web.AppKey("pick", PickGame)
+
+
+async def pick_api(request):
+    game = request.app[PICK]
+    uid = request[APP_USER].id
+    if request.method == "POST":
+        state = await game.play(uid, await request_body(request))
+    else:
+        state = game.state(uid)
+    return web.json_response({**state, "now": time.time(), "balance": get_user(uid)["balance"]})
+
+
 def round_update(app):
     arena = app[ARENA].get_public_state()
     crash = app[CRASH].round
     counts = {
+        "pick": app[PICK].count(),
         "arena": len(arena["players"]) if arena["status"] != "finished" else 0,
         "crash": sum(not p["payout"] for p in crash["players"]) if crash and not crash["settled"] else 0,
     }
@@ -22135,7 +22235,7 @@ async def arena_ticker(app):
                 update = round_update(app)
                 state = update["round"]
                 key = (state["id"], state["status"], state["totalBank"], state["timeLeft"], state["onlineCount"],
-                       arena.privacy_version, update["playing"]["crash"])
+                       arena.privacy_version, update["playing"]["crash"], update["playing"]["pick"])
                 if key != last:
                     last = key
                     payload = json.dumps(update, ensure_ascii=False)
@@ -22239,7 +22339,7 @@ def register_game_assets(app):
         return web.FileResponse(root / name, headers={"Cache-Control": cache})
 
     app.router.add_get(r"/animations/{name:[a-z]+}.json", animation)
-    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|anon\.png|snow\.svg|m\.css|logo\.svg|lottie_light\.min\.js}", frontend)
+    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|pick\.jpg|anon\.png|snow\.svg|m\.css|logo\.svg|lottie_light\.min\.js}", frontend)
 
 
 def register_miniapp(app, endpoint):
@@ -22248,6 +22348,7 @@ def register_miniapp(app, endpoint):
     assets = DynamicAssetRotator(origin)
     app[ARENA] = ArenaEngine()
     app[CRASH] = CrashGame()
+    app[PICK] = PickGame()
     register_game_assets(app)
     app[ARENA].origin = origin
     schema = json.loads((Path(BASE_DIR) / "schema.json").read_text(encoding="utf-8"))
@@ -22266,6 +22367,8 @@ def register_miniapp(app, endpoint):
     app.router.add_get(r"/{filename:indexapp_[a-f0-9]+\.js}", assets.javascript)
     app.router.add_get("/api/me", miniapp_profile)
     app.router.add_post("/api/anonymous", set_anonymous)
+    app.router.add_get("/api/pick", pick_api)
+    app.router.add_post("/api/pick/play", pick_api)
     app.router.add_get("/api/crash", crash_api)
     app.router.add_post(r"/api/crash/{round_id:[0-9]{1,16}}/{action:bet|cashout}", crash_api)
     app.router.add_get(r"/api/avatar/{user_id:[0-9]{1,18}}", miniapp_avatar)

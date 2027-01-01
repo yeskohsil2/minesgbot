@@ -57,7 +57,7 @@ function playerImage(player, cls, style = "") {
 }
 
 function renderPlayingCounts(playing) {
-    for (const game of ["crash", "arena"]) {
+    for (const game of ["crash", "arena", "pick"]) {
         const badge = byId(game + "-playing");
         const count = playing[game];
         const single = count % 10 === 1 && count % 100 !== 11;
@@ -197,6 +197,7 @@ function selectGameTab(tab) {
     if (!reducedMotion.matches) animationPlayers.get(selected.querySelector("[data-anim]"))?.goToAndPlay(0, true);
     cancelAnimationFrame(crashFrame);
     if (arenaWs?.readyState === WebSocket.OPEN) arenaWs.send(tab === "crash" ? "crash" : "leave_crash");
+    pickView(tab === "pick");
     if (tab === "crash") loadCrash();
     if (tab === "arena") pollActiveRound();
     else if (state.activeRound) {

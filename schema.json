@@ -73,6 +73,33 @@
         "responses": {"200": {"description": "Повтор раунда Арены"}}
       }
     },
+    "/api/pick": {
+      "get": {
+        "summary": "Баланс, промахи и последний бросок кирки",
+        "responses": {"200": {"description": "Состояние шахты игрока"}}
+      }
+    },
+    "/api/pick/play": {
+      "post": {
+        "summary": "Кинуть кирку",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["id", "amount"],
+            "properties": {
+              "id": {"type": "integer", "minimum": 1, "description": "Последний id плюс один"},
+              "amount": {"type": "integer", "minimum": 100, "maximum": 300000},
+              "speed": {"type": "integer", "enum": [1, 2, 3], "default": 1}
+            }
+          }}}
+        },
+        "responses": {
+          "200": {"description": "Результат броска и баланс"},
+          "409": {"description": "Неверный раунд или недостаточно средств"}
+        }
+      }
+    },
     "/api/crash": {
       "get": {
         "summary": "Раунд Краша, ставка игрока и баланс",

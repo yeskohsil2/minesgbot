@@ -208,7 +208,7 @@ async function fetchUserProfile() {
 }
 function renderUserHeader() {
     const balEl = byId("user-balance-val") || byId("header-balance-val") || byId("balance-val");
-    if (balEl) balEl.textContent = `${formatNumber(state.user.balance)} m¢`;
+    if (balEl) balEl.textContent = `${formatNumber(state.user.balance - pickPendingPayout)} m¢`;
     const pBalEl = byId("profile-balance");
     if (pBalEl) pBalEl.textContent = `${formatNumber(state.user.balance)} m¢`;
     const pMpBal = byId("profile-mp-balance");

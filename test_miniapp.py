@@ -136,6 +136,61 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(url, "https://example.org:8443/app" + ("?view=tasks" if "earn" in command else ""))
                 api.reset_mock()
 
+    async def test_pick_settlement(self):
+        self.enterContext(patch.object(main, "schedule_game_referrals"))
+        uid = 1101
+        game = self.client.server.app[main.PICK]
+        auth = headers(uid)
+        with self.db:
+            self.db.execute("INSERT INTO users(user_id,balance) VALUES (?,1000)", (uid,))
+        res = await self.client.get("/api/pick", headers=auth)
+        self.assertEqual((await res.json())["id"], 0)
+        for amount in (0, 99, 300001, 1.5, True, "500"):
+            res = await self.client.post("/api/pick/play", headers=auth, json={"amount": amount, "id": 1})
+            self.assertEqual(res.status, 400)
+        body = {"amount": 100, "id": 1, "speed": 3, "seed": 0, "payout": 1000000}
+        with patch.object(main.secrets, "randbits", return_value=2):
+            res = await self.client.post("/api/pick/play", headers=auth, json=body)
+        self.assertEqual(res.status, 200)
+        result = await res.json()
+        self.assertEqual(result["last"]["outcome"], "stone")
+        self.assertEqual(result["last"]["ticks"], 443)
+        self.assertEqual(result["last"]["payout"], 104)
+        self.assertEqual(result["balance"], 1004)
+        self.assertEqual(main.PickGame().state(uid)["last"], result["last"])
+        self.assertEqual(game.count(), 1)
+        again = await self.client.post("/api/pick/play", headers=auth, json=body)
+        self.assertEqual((await again.json())["last"], result["last"])
+        res = await self.client.post("/api/pick/play", headers=auth, json=dict(body, id=2))
+        self.assertEqual(res.status, 409)
+        self.assertEqual(main.get_user_stats(uid)["pick"], 1)
+        self.assertEqual(main.get_user(uid)["balance"], 1004)
+
+    async def test_pick_pity(self):
+        self.enterContext(patch.object(main, "schedule_game_referrals"))
+        game = self.client.server.app[main.PICK]
+        uid = 1102
+        with self.db:
+            self.db.execute("INSERT INTO users(user_id,balance) VALUES (?,2000)", (uid,))
+        with patch.object(main.secrets, "randbits", return_value=0):
+            for number in range(1, 9):
+                game.active.clear()
+                result = await game.play(uid, {"amount": 100, "id": number})
+                if number <= 7:
+                    self.assertEqual(result["misses"], number)
+                    self.assertEqual(result["last"]["outcome"], "cross")
+            self.assertTrue(result["last"]["guaranteed"])
+            self.assertNotEqual(result["last"]["outcome"], "cross")
+            self.assertEqual(result["misses"], 0)
+            for number, amount in ((9, 100), (10, 200)):
+                game.active.clear()
+                result = await game.play(uid, {"amount": amount, "id": number})
+                self.assertEqual(result["misses"], 1)
+            game.active.clear()
+            with self.assertRaises(web.HTTPConflict):
+                await game.play(uid, {"amount": 300000, "id": 11})
+            self.assertEqual(game.state(uid)["id"], 10)
+
     async def test_crash_settlement(self):
         self.enterContext(patch.object(main, "schedule_game_referrals"))
         game = self.client.server.app[main.CRASH]
@@ -150,7 +205,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
         other = await (await self.client.get("/api/crash", headers=headers(83))).json()
         self.assertIsNone(other["mine"])
-        self.assertEqual(main.round_update(self.client.server.app)["playing"], {"crash": 2, "arena": 0})
+        self.assertEqual(main.round_update(self.client.server.app)["playing"], {"crash": 2, "arena": 0, "pick": 0})
         public = other["crash"]
         self.assertIsNone(public["point"])
         self.assertNotIn("seed", public)
@@ -189,7 +244,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         await ws.send_str("ping")
         update = await ws.receive_json(timeout=2)
         self.assertEqual(update["round"]["status"], "waiting")
-        self.assertEqual(update["playing"], {"arena": 0, "crash": 0})
+        self.assertEqual(update["playing"], {"arena": 0, "crash": 0, "pick": 0})
         for uid in (41, 42):
             self.assertEqual((await self.client.get("/api/me", headers=headers(uid))).status, 200)
             with self.db:
@@ -198,7 +253,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
                                               json={"amount": 1500, "user_id": 999})
             self.assertEqual(response.status, 200)
         active = await self.client.get("/rounds/active", headers=headers(42))
-        self.assertEqual((await active.json())["playing"], {"arena": 2, "crash": 0})
+        self.assertEqual((await active.json())["playing"], {"arena": 2, "crash": 0, "pick": 0})
         for path, amount in (("/rounds/2/join", 1000), ("/rounds/1/join", 9000), ("/rounds/1/join", -1)):
             response = await self.client.post(path, headers=headers(41), json={"amount": amount})
             self.assertEqual(response.status, 400)
