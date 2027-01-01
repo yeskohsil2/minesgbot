@@ -131,8 +131,9 @@ window.addEventListener("scroll", () => {
     if (y > lastY && !grip && y > 8) {
         dock.classList.add("cM");
         clearTimeout(expandTimer);
-        expandTimer = setTimeout(expandDock, 650);
+        expandTimer = setTimeout(expandDock, 900);
     } else if (y < lastY) {
+        if (y > 0 && lastY - y < 6) return;
         expandDock();
     }
     lastY = y;
