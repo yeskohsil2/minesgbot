@@ -208,7 +208,7 @@ async function fetchUserProfile() {
 }
 function renderUserHeader() {
     const balEl = byId("user-balance-val") || byId("header-balance-val") || byId("balance-val");
-    if (balEl) balEl.textContent = `${formatNumber(state.user.balance - pickPendingPayout)} m¢`;
+    if (balEl) balEl.textContent = `${formatNumber(state.user.balance)} m¢`;
     const pBalEl = byId("profile-balance");
     if (pBalEl) pBalEl.textContent = `${formatNumber(state.user.balance)} m¢`;
     const pMpBal = byId("profile-mp-balance");
@@ -1281,6 +1281,8 @@ function initApp() {
     const startParam = tg?.initDataUnsafe?.start_param || "";
     if (startParam === "tasks" || startParam === "earn" || window.location.hash === "#tasks" || window.location.search.includes("tasks")) {
         switchView("tasks");
+    } else if (new URLSearchParams(location.search).get("view") === "pick") {
+        switchView("pick");
     }
 
     setInterval(() => {

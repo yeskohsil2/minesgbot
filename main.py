@@ -47,18 +47,19 @@ from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
 
 JS_ROOT = Path(__file__).resolve().parent
-JS_FILES = ("public/shaft.js", "public/games.js", "public/pick.js", "indexapp_mines.js")
+JS_FILES = ("public/games.js", "public/pick.js", "indexapp_mines.js")
+MINE_FILES = ("public/shaft.js", "public/mine/shared.js", "public/mine/falling.js")
 
 
 def js_map(code):
     return JS_ROOT / ".jsmaps" / (hashlib.sha256(code).hexdigest() + ".map")
 
 
-@lru_cache(maxsize=1)
-def obfuscate_js(files):
+@lru_cache(maxsize=2)
+def obfuscate_js(files, names=JS_FILES):
     import quickjs
 
-    sources = dict(zip(JS_FILES, files))
+    sources = dict(zip(names, files))
     engine = quickjs.Context()
     with gzip.open(JS_ROOT / "vendor/terser.js.gz", "rt", encoding="utf-8") as f:
         engine.eval(f.read())
@@ -83,8 +84,8 @@ def obfuscate_js(files):
     return bundle
 
 
-def build_js():
-    return obfuscate_js(tuple((JS_ROOT / name).read_bytes().decode("utf-8") for name in JS_FILES))
+def build_js(names=JS_FILES):
+    return obfuscate_js(tuple((JS_ROOT / name).read_bytes().decode("utf-8") for name in names), names)
 
 
 def deobfuscate_js(bundle, output):
@@ -93,7 +94,7 @@ def deobfuscate_js(bundle, output):
         raise ValueError("Для этой сборки нет локальной карты исходников")
     mapping = json.loads(path.read_text(encoding="utf-8"))
     names = tuple(mapping["sources"])
-    if names not in (JS_FILES, ("public/games.js", "indexapp_mines.js")) or len(mapping["sourcesContent"]) != len(names):
+    if names not in (JS_FILES, MINE_FILES, ("public/shaft.js", *JS_FILES), ("public/games.js", "indexapp_mines.js")) or len(mapping["sourcesContent"]) != len(names):
         raise ValueError("Неизвестный формат карты исходников")
     output.mkdir(mode=0o700)
     for name, source in zip(names, mapping["sourcesContent"]):
@@ -22321,6 +22322,27 @@ class DynamicAssetRotator:
 
 def register_game_assets(app):
     root = Path(BASE_DIR) / "public"
+    mine = root / "mine"
+    assets = {p.name: p for p in mine.iterdir() if p.suffix in {".jpg", ".png", ".css"}}
+    code = build_js(MINE_FILES)
+
+    async def pick_page(request):
+        return web.FileResponse(mine / "index.html", headers={"Cache-Control": "no-store"})
+
+    async def pick_script(request):
+        return web.Response(body=code, content_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+    async def pick_asset(request):
+        path = assets.get(request.match_info["file"])
+        if not path:
+            raise web.HTTPNotFound()
+        cache = "no-cache" if path.suffix == ".css" else "public, max-age=31536000, immutable"
+        return web.FileResponse(path, headers={"Cache-Control": cache})
+
+    app.router.add_get("/app/pick", pick_page)
+    app.router.add_get("/assets/falling.js", pick_script)
+    app.router.add_get("/assets/{file}", pick_asset)
+
     animations = {}
     for name in ("rocket", "explosion", "mask", "games", "tasks", "profile", "settings"):
         with zipfile.ZipFile(root / "animations" / f"{name}.lottie") as archive:

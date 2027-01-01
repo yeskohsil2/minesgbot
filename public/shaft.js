@@ -471,5 +471,5 @@ const Shaft = (() => {
         });
     }
 
-    return {roll, result, config: D};
+    return {roll, result, config: D, clamp, random, simulate};
 })();

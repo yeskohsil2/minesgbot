@@ -136,6 +136,27 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(url, "https://example.org:8443/app" + ("?view=tasks" if "earn" in command else ""))
                 api.reset_mock()
 
+    async def test_pick_assets(self):
+        page = await (await self.client.get("/app/pick")).text()
+        self.assertIn('/assets/falling.css', page)
+        self.assertIn('/assets/falling.js', page)
+        self.assertEqual((await self.client.get("/assets/falling.css")).status, 200)
+        bundle = await (await self.client.get("/assets/falling.js")).read()
+        textures = set(re.findall(rb'/assets/[\w-]+\.(?:jpg|png)', bundle))
+        self.assertEqual(len(textures), 19)
+        for path in textures:
+            response = await self.client.get(path.decode())
+            self.assertEqual(response.status, 200, path)
+            self.assertTrue(response.content_type.startswith("image/"))
+            await response.read()
+        for path in ("/assets/shared.js", "/assets/index.html", "/assets/falling.js.map"):
+            self.assertEqual((await self.client.get(path)).status, 404)
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "restored"
+            main.deobfuscate_js(bundle, output)
+            for name in main.MINE_FILES:
+                self.assertEqual((output / name).read_bytes(), (main.JS_ROOT / name).read_bytes())
+
     async def test_pick_settlement(self):
         self.enterContext(patch.object(main, "schedule_game_referrals"))
         uid = 1101

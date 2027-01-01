@@ -65,44 +65,6 @@
                 </button>
             </div>
         </main>
-        <main id="view-pick" class="k">
-            <button class="cs" onclick="switchView('games')">‹ Игры</button>
-            <div class="m">
-                <h2 class="o">Кирка</h2>
-                <div id="pick-speed" aria-label="Скорость падения">
-                    <button data-speed="1" aria-pressed="true">1×</button><button data-speed="2" aria-pressed="false">2×</button><button data-speed="3" aria-pressed="false">3×</button>
-                </div>
-            </div>
-            <div class="cT">
-                <canvas id="mine" width="700" height="600" aria-label="Шахта с семью колонками блоков"></canvas>
-                <div class="cU">
-                    <div id="tool-name">Выбор кирки</div>
-                    <strong id="mine-score">0.00×</strong>
-                    <div id="mine-depth">0 м</div>
-                </div>
-                <div id="pick-hp"><i></i></div>
-            </div>
-            <div id="mine-result" role="status">Кинь кирку, чтобы добыть руду</div>
-            <div class="Q">
-                <div class="R">
-                    <input id="pick-bet" aria-label="Ставка в mCoin" type="number" inputmode="numeric" min="100" max="300000" step="1" value="100">
-                    <button id="pick-go" class="S" disabled>Кинуть кирку</button>
-                </div>
-                <div class="T" id="pick-stakes">
-                    <button>100</button><button>500</button><button>1000</button><button>5000</button><button>×2</button><button>МАКС</button>
-                </div>
-                <div class="cV"><span id="pick-pity">Гарант · 0/7</span><span id="pick-dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
-            </div>
-            <div id="pick-log"></div>
-            <details class="cW">
-                <summary>Как играть</summary>
-                <p>Ставка от 100 до 300 000 m¢. Выпадает промах (48%) или кирка. Деревянная выдерживает 14 ударов, каменная 26, железная 44, алмазная 72.</p>
-                <p>После 7 промахов подряд следующая ставка в пределах указанного лимита гарантирует кирку. Повышение ставки выше лимита сбрасывает серию. Кирка может не найти руду.</p>
-                <div id="pick-ores"></div>
-                <p>Множители добытой руды складываются. TNT взрывает соседние блоки, стрелка увеличивает кирку, верстак улучшает её и восстанавливает прочность.</p>
-                <p>Выплата равна ставке, умноженной на итоговый коэффициент, с округлением вниз до целых m¢. Пределы — 500× и 10 000 000 m¢. Скорость меняет только воспроизведение.</p>
-            </details>
-        </main>
         <main id="view-crash" class="k">
             <button class="cs" onclick="switchView('games')">‹ Игры</button>
             <div class="m">
