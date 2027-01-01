@@ -297,9 +297,6 @@
                 <h1 class="brand-title">Mines</h1>
             </div>
             <div class="head-balance">
-                <button id="privacy-toggle" type="button" aria-pressed="false" disabled aria-label="Включить анонимность">
-                    <span data-anim="mask"></span>
-                </button>
                 <div id="balance-chip" class="balance-chip" onclick="switchView('profile')">
                     <svg class="balance-chip-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <circle cx="12" cy="12" r="10" fill="#f59e0b" fill-opacity="0.2" stroke="#f59e0b" stroke-width="2"/>
@@ -320,9 +317,11 @@
             <div class="game-library">
                 <button class="game-cover crash-cover" type="button" onclick="switchView('crash')">
                     <img src="/static/crash.jpg" width="1280" height="640" alt="Играть в Краш">
+                    <span class="playing-count" id="crash-playing" hidden></span>
                 </button>
                 <button class="game-cover arena-cover" type="button" onclick="switchView('arena')">
                     <img src="/static/arena.jpg" width="1280" height="640" alt="Играть в Арену">
+                    <span class="playing-count" id="arena-playing" hidden></span>
                 </button>
             </div>
         </main>
@@ -494,6 +493,11 @@
                     </div>
                 </div>
             </div>
+            <button id="profile-settings" type="button" class="profile-block" aria-haspopup="dialog">
+                <span data-anim="settings" aria-hidden="true"></span>
+                Настройки
+                <span aria-hidden="true">›</span>
+            </button>
             <div class="profile-block">
                 <h3>О валюте mCoin и MP</h3>
                 <p class="profile-info-text">Валюты mCoin и MP синхронизированы с вашим аккаунтом в основном боте. Вы можете выполнять задания, пополнять баланс и использовать их во всех играх!</p>
@@ -512,6 +516,23 @@
             </button>
         </nav>
     </div>
+    <div id="modal-settings" class="modal-overlay" onclick="closeModalOnOverlay(event, 'modal-settings')">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+            <div class="modal-head">
+                <h3 id="settings-title">Настройки</h3>
+                <button class="modal-close-btn" aria-label="Закрыть" onclick="closeModal('modal-settings')">✕</button>
+            </div>
+            <div class="modal-content">
+                <button id="privacy-toggle" type="button" aria-pressed="false" disabled>
+                    <span data-anim="mask" aria-hidden="true"></span>
+                    Анонимность
+                    <span class="privacy-switch" aria-hidden="true"></span>
+                </button>
+                <p class="profile-info-text">В Краше и Арене другие игроки увидят имя «Аноним» и маску вместо твоего аватара.</p>
+            </div>
+        </div>
+    </div>
+
     <div id="modal-crash" class="modal-overlay" onclick="closeModalOnOverlay(event, 'modal-crash')">
         <div class="modal-card">
             <div class="modal-head">

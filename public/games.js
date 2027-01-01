@@ -20,7 +20,7 @@ function animationData(name) {
 }
 
 async function syncAnimation(el) {
-    const visible = () => !document.hidden && el.getClientRects().length > 0;
+    const visible = () => !document.hidden && (el.dataset.anim === "mask" || el.getClientRects().length > 0);
     let player = animationPlayers.get(el);
     if (!visible()) {
         player?.pause();
@@ -46,12 +46,13 @@ async function syncAnimation(el) {
     }
     if (reducedMotion.matches) return;
     if (name === "rocket") player.play();
+    if (name === "settings" && player.isPaused) player.goToAndPlay(0, true);
     if (name === "explosion") player.goToAndPlay(0, true);
 }
 
 function syncGameArt() {
     document.querySelectorAll("[data-anim]").forEach(el => syncAnimation(el).catch(() => {
-        el.textContent = {games:"🎮", tasks:"📝", profile:"👤", mask:"🎭", rocket:"🚀", explosion:"💥"}[el.dataset.anim];
+        el.textContent = {settings:"⚙️", games:"🎮", tasks:"📝", profile:"👤", mask:"🎭", rocket:"🚀", explosion:"💥"}[el.dataset.anim];
     }));
 }
 
@@ -60,6 +61,24 @@ function playerImage(player, cls, style = "") {
     return '<img class="' + cls + '" style="' + style + '" ' + (player.anonymous ? 'data-mask ' : '') +
         'src="' + escapeHtml(src) + '" alt="">';
 }
+
+function renderPlayingCounts(playing) {
+    for (const game of ["crash", "arena"]) {
+        const badge = gameEl(game + "-playing");
+        const count = playing[game];
+        const single = count % 10 === 1 && count % 100 !== 11;
+        const text = count ? count + (single ? " играет" : " играют") : "Никто не играет";
+        if (badge.textContent === text) continue;
+        badge.textContent = text;
+        badge.classList.toggle("playing", count > 0);
+        badge.hidden = false;
+    }
+}
+
+gameEl("profile-settings").onclick = function () {
+    openModal("modal-settings");
+    gameEl("modal-settings").querySelector(".modal-close-btn").focus();
+};
 
 function setPrivacyButton(value) {
     const button = gameEl("privacy-toggle");

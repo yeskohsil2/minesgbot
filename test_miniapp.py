@@ -90,6 +90,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
         other = await (await self.client.get("/api/crash", headers=headers(83))).json()
         self.assertIsNone(other["mine"])
+        self.assertEqual(main.round_update(self.client.server.app)["playing"], {"crash": 2, "arena": 0})
         public = other["crash"]
         self.assertIsNone(public["point"])
         self.assertNotIn("seed", public)
@@ -104,11 +105,13 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         res = await self.client.post("/api/crash/1/cashout", headers=headers(81), json={})
         win = (await res.json())["mine"]["payout"]
         self.assertGreater(win, 100)
+        self.assertEqual(main.round_update(self.client.server.app)["playing"]["crash"], 1)
         res = await self.client.post("/api/crash/1/cashout", headers=headers(81), json={})
         self.assertEqual(res.status, 409)
         game.round["end"] = time.time()
         res = await self.client.post("/api/crash/1/cashout", headers=headers(82), json={})
         self.assertEqual(res.status, 409)
+        self.assertEqual(main.round_update(self.client.server.app)["playing"]["crash"], 0)
         restored = main.CrashGame()
         restored.advance(time.time())
         item = restored.history[0]
@@ -124,7 +127,9 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         cookie = profile.cookies["arena_session"].value
         ws = await self.client.ws_connect("/ws/arena", headers={"Cookie": f"arena_session={cookie}"})
         await ws.send_str("ping")
-        self.assertEqual((await ws.receive_json(timeout=2))["round"]["status"], "waiting")
+        update = await ws.receive_json(timeout=2)
+        self.assertEqual(update["round"]["status"], "waiting")
+        self.assertEqual(update["playing"], {"arena": 0, "crash": 0})
         for uid in (41, 42):
             self.assertEqual((await self.client.get("/api/me", headers=headers(uid))).status, 200)
             with self.db:
@@ -132,6 +137,8 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             response = await self.client.post("/rounds/1/join", headers=headers(uid),
                                               json={"amount": 1500, "user_id": 999})
             self.assertEqual(response.status, 200)
+        active = await self.client.get("/rounds/active", headers=headers(42))
+        self.assertEqual((await active.json())["playing"], {"arena": 2, "crash": 0})
         for path, amount in (("/rounds/2/join", 1000), ("/rounds/1/join", 9000), ("/rounds/1/join", -1)):
             response = await self.client.post(path, headers=headers(41), json={"amount": amount})
             self.assertEqual(response.status, 400)

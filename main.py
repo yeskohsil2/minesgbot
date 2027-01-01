@@ -21984,8 +21984,18 @@ async def miniapp_check_task(request):
     return web.json_response({"success": True, "mp_balance": updated[0], "message": f"Начислено {reward} MP"})
 
 
+def round_update(app):
+    arena = app[ARENA].get_public_state()
+    crash = app[CRASH].round
+    counts = {
+        "arena": len(arena["players"]) if arena["status"] != "finished" else 0,
+        "crash": sum(not p["payout"] for p in crash["players"]) if crash and not crash["settled"] else 0,
+    }
+    return {"type": "round_update", "round": arena, "playing": counts}
+
+
 async def arena_active(request):
-    return web.json_response({"round": request.app[ARENA].get_public_state()})
+    return web.json_response(round_update(request.app))
 
 
 async def arena_join(request):
@@ -22023,7 +22033,7 @@ async def arena_socket(request):
     try:
         arena.touch_user(uid)
         arena.sockets.add(ws)
-        await ws.send_json({"type": "round_update", "round": arena.get_public_state()})
+        await ws.send_json(round_update(request.app))
         async for msg in ws:
             if msg.data == "crash":
                 request.app[CRASH].viewers[ws] = uid
@@ -22043,17 +22053,20 @@ async def arena_socket(request):
     return ws
 
 
-async def arena_ticker(arena):
+async def arena_ticker(app):
+    arena = app[ARENA]
     last = None
     while True:
         try:
             arena.advance()
             if arena.sockets:
-                state = arena.get_public_state()
-                key = (state["id"], state["status"], state["totalBank"], state["timeLeft"], state["onlineCount"], arena.privacy_version)
+                update = round_update(app)
+                state = update["round"]
+                key = (state["id"], state["status"], state["totalBank"], state["timeLeft"], state["onlineCount"],
+                       arena.privacy_version, update["playing"]["crash"])
                 if key != last:
                     last = key
-                    payload = json.dumps({"type": "round_update", "round": state}, ensure_ascii=False)
+                    payload = json.dumps(update, ensure_ascii=False)
                     await asyncio.gather(
                         *(asyncio.wait_for(ws.send_str(payload), 1) for ws in tuple(arena.sockets)),
                         return_exceptions=True,
@@ -22064,7 +22077,7 @@ async def arena_ticker(arena):
 
 
 async def arena_lifecycle(app):
-    ticker = asyncio.create_task(arena_ticker(app[ARENA]))
+    ticker = asyncio.create_task(arena_ticker(app))
     crash = asyncio.create_task(crash_ticker(app))
     try:
         yield
@@ -22121,7 +22134,7 @@ class DynamicAssetRotator:
 def register_game_assets(app):
     root = Path(BASE_DIR) / "public"
     animations = {}
-    for name in ("rocket", "explosion", "mask", "games", "tasks", "profile"):
+    for name in ("rocket", "explosion", "mask", "games", "tasks", "profile", "settings"):
         with zipfile.ZipFile(root / "animations" / f"{name}.lottie") as archive:
             animations[name] = gzip.compress(archive.read("animations/animation.json"), compresslevel=2)
 

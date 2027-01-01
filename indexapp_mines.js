@@ -543,7 +543,8 @@ async function animateArenaBall(round, customStage = null, customBall = null, cu
         fill: "both"
     });
 }
-function renderArenaRound(round) {
+function renderArenaRound(round, playing) {
+    if (playing) renderPlayingCounts(playing);
     gameEl("games-online").textContent = (round.onlineCount || 1) + " онлайн";
     if (state.tab !== "arena") return;
     const prevStatus = state.activeRound?.status;
@@ -705,7 +706,7 @@ async function placeArenaBet() {
         if (input) input.value = "";
         showToast("Ставка успешно принята!", "ok");
         triggerHaptic("success");
-        if (data.round) renderArenaRound(data.round);
+        if (data.round) renderArenaRound(data.round, data.playing);
         fetchUserProfile();
     } catch (err) {
         showToast(err.message || "Ошибка ставки", "error");
@@ -924,7 +925,7 @@ function initWebSocket() {
                 const data = JSON.parse(raw);
                 if (data?.crash) receiveCrash(data);
                 if (data && data.round) {
-                    renderArenaRound(data.round);
+                    renderArenaRound(data.round, data.playing);
                 }
             } catch (_) {}
         };
@@ -942,7 +943,7 @@ async function pollActiveRound() {
     try {
         const data = await apiRequest("/rounds/active");
         if (data && data.round) {
-            renderArenaRound(data.round);
+            renderArenaRound(data.round, data.playing);
         }
     } catch (err) {
         console.error("pollActiveRound err:", err);
@@ -1330,7 +1331,7 @@ function initApp() {
         const connected = arenaWs?.readyState === WebSocket.OPEN;
         if (state.tab === "crash") {
             if (!connected || performance.now() - lastCrashSync > 6000) loadCrash();
-        } else if (!connected && state.tab === "arena") pollActiveRound();
+        } else if (!connected && ["arena", "games"].includes(state.tab)) pollActiveRound();
     }, 1000);
     setInterval(() => { if (!document.hidden) fetchUserProfile(); }, 8000);
     setInterval(() => { if (!document.hidden) measurePing(); }, 1000);
