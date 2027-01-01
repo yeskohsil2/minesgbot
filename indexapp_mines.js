@@ -1226,6 +1226,7 @@ async function executeTask(taskId, url) {
     }, 10000);
 }
 
+window.showCrashProof = showCrashProof;
 window.switchView = switchView;
 window.placeArenaBet = placeArenaBet;
 window.setQuickBet = setQuickBet;

@@ -6,6 +6,8 @@ import os
 import re
 import time
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import quote, urlencode, urlsplit
@@ -53,10 +55,29 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(main.miniapp_button(True).web_app.url, "https://example.org:8443/app?view=tasks")
         html = await (await self.client.get("/app")).text()
         filename = re.search(r'/indexapp_[0-9a-f]+\.js', html)[0]
-        self.assertIn("initWebSocket", await (await self.client.get(filename)).text())
+        bundle = await (await self.client.get(filename, headers={"User-Agent": "curl/8.0"})).read()
+        self.assertGreater(len(bundle), 10000)
+        self.assertNotIn(b"initWebSocket", bundle)
+        self.assertNotIn(b"renderCrashPlayers", bundle)
+        self.assertNotIn(b"sourceMappingURL", bundle)
+        self.assertNotIn("/static/games.js", html)
+        for path in ("/static/games.js", "/public/games.js", "/main.py", filename + ".map",
+                     "/.jsmaps/" + main.js_map(bundle).name, "/vendor/terser.js.gz"):
+            self.assertEqual((await self.client.get(path)).status, 404, path)
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "restored"
+            main.deobfuscate_js(bundle, output)
+            for name in main.JS_FILES:
+                self.assertEqual((output / name).read_bytes(), (main.JS_ROOT / name).read_bytes())
+            with self.assertRaises(FileExistsError):
+                main.deobfuscate_js(bundle, output)
+            with self.assertRaises(ValueError):
+                main.deobfuscate_js(bundle + b"x", output)
         for ip, status in (("151.106.6.50", 200), ("78.154.103.27", 403)):
             response = await self.client.get("/indexapp_mines.js", headers={"CF-Connecting-IP": ip})
             self.assertEqual(response.status, status)
+            if status == 200:
+                self.assertEqual(await response.read(), bundle)
         for fields in ({"X-User-Id": "21"}, {"X-Telegram-Init-Data": quote(signed_data(21, 90000))},
                        {"X-Telegram-Init-Data": quote(signed_data(21) + "x")}):
             self.assertEqual((await self.client.get("/api/me", headers=fields)).status, 401)

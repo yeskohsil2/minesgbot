@@ -1,4 +1,5 @@
 import os
+import sys
 import hashlib
 import gzip
 import zipfile
@@ -17,7 +18,8 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from functools import wraps
+from functools import lru_cache, wraps
+from tempfile import NamedTemporaryFile
 from typing import Optional
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit, unquote
@@ -43,6 +45,76 @@ from localization import (
 )
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramRetryAfter
+
+JS_ROOT = Path(__file__).resolve().parent
+JS_FILES = ("public/games.js", "indexapp_mines.js")
+
+
+def js_map(code):
+    return JS_ROOT / ".jsmaps" / (hashlib.sha256(code).hexdigest() + ".map")
+
+
+@lru_cache(maxsize=1)
+def obfuscate_js(files):
+    import quickjs
+
+    sources = dict(zip(JS_FILES, files))
+    engine = quickjs.Context()
+    with gzip.open(JS_ROOT / "vendor/terser.js.gz", "rt", encoding="utf-8") as f:
+        engine.eval(f.read())
+    build = engine.eval("""
+        input => {
+            const {code, map} = Terser.minify_sync(JSON.parse(input), {
+                toplevel: true,
+                compress: false,
+                format: {comments: false, ascii_only: true},
+                sourceMap: {includeSources: true}
+            });
+            return JSON.stringify([code, map]);
+        }
+    """)
+    code, mapping = json.loads(build(json.dumps(sources)))
+    bundle = code.encode("utf-8")
+    path = js_map(bundle)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(mapping.encode("utf-8"))
+    os.replace(tmp.name, path)
+    return bundle
+
+
+def build_js():
+    return obfuscate_js(tuple((JS_ROOT / name).read_bytes().decode("utf-8") for name in JS_FILES))
+
+
+def deobfuscate_js(bundle, output):
+    path = js_map(bundle.strip())
+    if not path.is_file():
+        raise ValueError("Для этой сборки нет локальной карты исходников")
+    mapping = json.loads(path.read_text(encoding="utf-8"))
+    if mapping["sources"] != list(JS_FILES) or len(mapping["sourcesContent"]) != len(JS_FILES):
+        raise ValueError("Неизвестный формат карты исходников")
+    output.mkdir(mode=0o700)
+    for name, source in zip(JS_FILES, mapping["sourcesContent"]):
+        target = output / name
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes(source.encode("utf-8"))
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--obfuscate"]:
+    sys.stdout.buffer.write(build_js())
+    sys.exit(0)
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--deobfuscate"]:
+    if len(sys.argv) != 4:
+        sys.exit("python main.py --deobfuscate bundle.js restored")
+    try:
+        deobfuscate_js(Path(sys.argv[2]).read_bytes(), Path(sys.argv[3]))
+    except (OSError, ValueError) as exc:
+        sys.exit(str(exc))
+    sys.exit(0)
+
 
 MSK_TZ = timezone(timedelta(hours=3))
 
@@ -22098,32 +22170,41 @@ class DynamicAssetRotator:
             "APP_LOGO": origin + "/static/logo.svg",
             "BOT_URL": "https://t.me/" + BOT_USERNAME.lstrip("@"),
         }
-        self.files = [Path(BASE_DIR) / name for name in ("2minesg.html", "indexapp_mines.js")]
+        self.files = [JS_ROOT / name for name in ("2minesg.html", *JS_FILES)]
         self.versions = {}
-        self.refresh()
+        self.lock = asyncio.Lock()
+        self.refresh(self.timestamps())
 
-    def refresh(self):
-        now = time.monotonic()
-        mtimes = tuple(path.stat().st_mtime_ns for path in self.files)
-        if self.versions and now < self.expires and mtimes == self.mtimes:
-            return
-        html_text, script = (path.read_text(encoding="utf-8") for path in self.files)
-        self.mtimes = mtimes
-        self.expires = now + 60
-        self.filename = f"indexapp_{secrets.token_hex(6)}.js"
+    def timestamps(self):
+        return tuple(path.stat().st_mtime_ns for path in self.files)
+
+    def refresh(self, mtimes):
+        script = build_js()
+        html_text = self.files[0].read_text(encoding="utf-8")
         for key, url in self.links.items():
             html_text = html_text.replace(f'"{key}"', json.dumps(url).replace("<", r"\u003c"))
+        self.filename = f"indexapp_{secrets.token_hex(6)}.js"
         self.html = html_text.replace("/indexapp_mines.js", "/" + self.filename)
         self.versions[self.filename] = script
         if len(self.versions) > 3:
             del self.versions[next(iter(self.versions))]
+        self.mtimes = mtimes
+        self.expires = time.monotonic() + 60
+
+    async def update(self):
+        async with self.lock:
+            mtimes = self.timestamps()
+            if mtimes != self.mtimes:
+                await asyncio.to_thread(self.refresh, mtimes)
+            elif time.monotonic() >= self.expires:
+                self.refresh(mtimes)
 
     async def index(self, request):
-        self.refresh()
+        await self.update()
         return web.Response(text=self.html, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def javascript(self, request):
-        self.refresh()
+        await self.update()
         name = request.match_info.get("filename")
         if not name:
             address = request.remote
@@ -22134,7 +22215,7 @@ class DynamicAssetRotator:
             name = self.filename
         if name not in self.versions:
             raise web.HTTPNotFound()
-        return web.Response(text=self.versions[name], content_type="application/javascript",
+        return web.Response(body=self.versions[name], content_type="application/javascript",
                             headers={"Cache-Control": "private, no-cache"})
 
 
@@ -22156,7 +22237,7 @@ def register_game_assets(app):
         return web.FileResponse(root / request.match_info["file"], headers={"Cache-Control": "no-cache"})
 
     app.router.add_get(r"/animations/{name:[a-z]+}.json", animation)
-    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|games\.js|m\.css|logo\.svg|lottie_light\.min\.js}", frontend)
+    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|m\.css|logo\.svg|lottie_light\.min\.js}", frontend)
 
 
 def register_miniapp(app, endpoint):
