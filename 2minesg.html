@@ -282,6 +282,7 @@
         .fair-history-row { font-size: 10px; color: var(--text-muted); word-break: break-all; margin-top: 2px; }
         .fair-history-row span { color: var(--text-secondary); font-family: monospace; }
     </style>
+    <link rel="stylesheet" href="/static/games.css">
 </head>
 <body>
     <canvas id="confetti-canvas"></canvas>
@@ -296,6 +297,9 @@
                 <h1 class="brand-title">Mines</h1>
             </div>
             <div class="head-balance">
+                <button id="privacy-toggle" type="button" aria-pressed="false" disabled aria-label="Включить анонимность">
+                    <span data-anim="mask"></span>
+                </button>
                 <div id="balance-chip" class="balance-chip" onclick="switchView('profile')">
                     <svg class="balance-chip-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <circle cx="12" cy="12" r="10" fill="#f59e0b" fill-opacity="0.2" stroke="#f59e0b" stroke-width="2"/>
@@ -308,7 +312,62 @@
                 </div>
             </div>
         </header>
-        <main id="view-arena" class="game-view active">
+        <main id="view-games" class="game-view active">
+            <div class="game-topline">
+                <h2 class="section-title">Игры</h2>
+                <span id="games-online" class="arena-online-count"></span>
+            </div>
+            <div class="game-library">
+                <button class="game-cover crash-cover" type="button" onclick="switchView('crash')">
+                    <img src="/static/crash.jpg" width="1280" height="640" alt="Играть в Краш">
+                </button>
+                <button class="game-cover arena-cover" type="button" onclick="switchView('arena')">
+                    <img src="/static/arena.jpg" width="1280" height="640" alt="Играть в Арену">
+                </button>
+            </div>
+        </main>
+        <main id="view-crash" class="game-view">
+            <button class="back-games" onclick="switchView('games')">‹ Игры</button>
+            <div class="game-topline">
+                <h2 class="section-title">Краш</h2>
+                <span id="crash-id" class="arena-online-count">Раунд</span>
+            </div>
+            <div id="crash-history"></div>
+            <div class="stage stage--waiting" id="crash-stage">
+                <div class="arena-ping-badge"><span class="arena-ping-dot ping-good" id="crash-ping-dot"></span>
+                    <span class="arena-ping-text">ПИНГ: <strong id="crash-ping-val">--</strong>мс</span>
+                </div>
+                <button class="arena-fair-badge" onclick="showCrashProof()" type="button">
+                    <svg class="arena-fair-icon" viewBox="0 0 24 24" fill="none"><path d="M12 2l8 4v6q0 6-8 10-8-4-8-10V6zM8 12l3 3 5-6"/></svg>
+                    <span class="arena-fair-text">FAIR</span>
+                </button>
+                <div class="stage__grid">
+                    <div class="stage__grid-layer stage__grid-layer--far"></div>
+                    <div class="stage__grid-layer stage__grid-layer--near"></div>
+                </div>
+                <div class="stage__vignette"></div>
+                <div class="stage__content">
+                    <div class="stage__craft"><div class="stage__craft-visual" data-anim="rocket"></div></div>
+                    <div class="stage__craft"><div class="stage__craft-visual" data-anim="explosion"></div></div>
+                    <div id="crash-number">…</div>
+                    <div id="crash-phase">Подключение</div>
+                </div>
+            </div>
+            <div id="crash-result" role="status"></div>
+            <div class="arena-bet-panel">
+                <div class="arena-input-row">
+                    <input id="crash-amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Ставка m¢" aria-label="Ставка в mCoin">
+                    <button id="crash-action" class="primary-btn" type="button" disabled>Поставить</button>
+                </div>
+                <div class="arena-quick-bets" id="crash-presets">
+                    <button>50</button><button>100</button><button>250</button><button>500</button><button>×2</button><button>МАКС</button>
+                </div>
+            </div>
+            <div class="section-title-sm">Игроки в раунде (<span id="crash-count">0</span>)</div>
+            <div id="crash-players" class="arena-players-list"></div>
+        </main>
+        <main id="view-arena" class="game-view">
+            <button class="back-games" onclick="switchView('games')">‹ Игры</button>
             <div class="game-topline">
                 <div>
                     <div class="section-kicker">Multiplayer Arena</div>
@@ -440,22 +499,36 @@
                 <p class="profile-info-text">Валюты mCoin и MP синхронизированы с вашим аккаунтом в основном боте. Вы можете выполнять задания, пополнять баланс и использовать их во всех играх!</p>
             </div>
         </main>
-        <nav class="tabs">
-            <button type="button" id="tab-arena" class="tab-btn active" onclick="switchView('arena')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="3"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>
-                <span>Арена</span>
+        <nav class="tabs glass-tabs" aria-label="Навигация">
+            <span class="glass-lens"></span>
+            <button type="button" id="tab-games" class="tab-btn active" onclick="switchView('games')">
+                <span class="tab-art" data-anim="games" aria-hidden="true"></span><span>Игры</span>
             </button>
             <button type="button" id="tab-tasks" class="tab-btn" onclick="switchView('tasks')">
-                <svg viewBox="0 0 36 36" fill="currentColor">
-                    <path d="M12 7h18v2H12zm0 10h18v2H12zm0 10h18v2H12zM5.5 8.5L7 10l3.5-3.5l1.4 1.4L7 12.8L4.1 9.9zm0 10L7 20l3.5-3.5l1.4 1.4L7 22.8L4.1 19.9zm0 10L7 30l3.5-3.5l1.4 1.4L7 32.8L4.1 29.9z"/>
-                </svg>
-                <span>Задания</span>
+                <span class="tab-art" data-anim="tasks" aria-hidden="true"></span><span>Задания</span>
             </button>
             <button type="button" id="tab-profile" class="tab-btn" onclick="switchView('profile')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                <span>Профиль</span>
+                <span class="tab-art" data-anim="profile" aria-hidden="true"></span><span>Профиль</span>
             </button>
         </nav>
+    </div>
+    <div id="modal-crash" class="modal-overlay" onclick="closeModalOnOverlay(event, 'modal-crash')">
+        <div class="modal-card">
+            <div class="modal-head">
+                <h3 id="proof-title">Проверка раунда</h3>
+                <button class="modal-close-btn" onclick="closeModal('modal-crash')">✕</button>
+            </div>
+            <div class="modal-content fair-modal-content">
+                <div class="fair-hash-label">SHA-256 · раунд:ключ</div>
+                <code class="proof-data" id="proof-hash"></code>
+                <button type="button" class="arena-quick-action" id="proof-copy">Скопировать хеш</button>
+                <div class="fair-hash-label">Ключ раунда</div>
+                <code class="proof-data" id="proof-seed"></code>
+                <div id="proof-result" aria-live="polite"></div>
+                <div class="fair-step-text">До старта виден хеш номера раунда и ключа. После взрыва ключ открывается. Для расчёта берутся первые 13 цифр SHA-256 ключа в шестнадцатеричной записи. Делим это число на 2⁵² и получаем r. Итог — 0,97 / (1 − r), с округлением до сотых и минимумом 1,00×.</div>
+                <div class="proof-recent" id="proof-history"></div>
+            </div>
+        </div>
     </div>
     <div id="modal-history" class="modal-overlay" onclick="closeModalOnOverlay(event, 'modal-history')">
         <div class="modal-card">
@@ -593,6 +666,8 @@
             </div>
         </div>
     </div>
+    <script src="/static/lottie_light.min.js"></script>
+    <script src="/static/games.js"></script>
     <script src="/indexapp_mines.js"></script>
 </body>
 </html>

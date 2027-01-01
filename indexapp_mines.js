@@ -133,7 +133,7 @@ function saveUser(u) {
 const initialUser = extractTelegramUser();
 saveUser(initialUser);
 const state = {
-    tab: "arena",
+    tab: "games",
     user: {
         id: initialUser.id,
         firstName: initialUser.firstName,
@@ -241,9 +241,11 @@ async function apiRequest(path, method = "GET", body = null) {
     return data;
 }
 async function fetchUserProfile() {
+    const privacyAtRequest = privacyVersion;
     try {
         const data = await apiRequest("/api/me");
         if (data && data.user) {
+            if (privacyAtRequest === privacyVersion && privacyVersion % 2 === 0) setPrivacyButton(data.user.anonymous);
             state.user.id = data.user.id || state.user.id;
             state.user.balance = Number(data.user.balance) || 0;
             if (typeof data.user.mp_balance !== "undefined") {
@@ -288,6 +290,7 @@ function switchView(tabName) {
     const targetTab = document.querySelector(`.tab-btn[data-tab="${tabName}"]`) || document.getElementById(`tab-${tabName}`);
     if (targetPanel) targetPanel.classList.add("active");
     if (targetTab) targetTab.classList.add("active");
+    selectGameTab(tabName);
     if (tabName === "tasks") {
         loadTasks();
     }
@@ -541,6 +544,8 @@ async function animateArenaBall(round, customStage = null, customBall = null, cu
     });
 }
 function renderArenaRound(round) {
+    gameEl("games-online").textContent = (round.onlineCount || 1) + " онлайн";
+    if (state.tab !== "arena") return;
     const prevStatus = state.activeRound?.status;
     const prevId = state.activeRound?.id;
     state.activeRound = round;
@@ -623,7 +628,6 @@ function renderZones(zones, containerId) {
     if (field) field.classList.add("has-zones");
     let html = "";
     zones.forEach(z => {
-        const avatar = getAvatarUrl(z.avatar, z.name, z.playerId);
         const lx = z.labelX != null ? z.labelX : z.width / 2;
         const ly = z.labelY != null ? z.labelY : z.height / 2;
         const innerLeft = ((lx - z.x) / z.width * 100).toFixed(2);
@@ -632,7 +636,7 @@ function renderZones(zones, containerId) {
             <div class="arena-zone" style="left:${z.x}%;top:${z.y}%;width:${z.width}%;height:${z.height}%;background-color:${z.color};">
                 <div class="arena-zone-shape"></div>
                 <div class="arena-zone-inner" style="left:${innerLeft}%;top:${innerTop}%;">
-                    <img class="arena-zone-avatar" src="${avatar}" alt="">
+                    ${playerImage(z, "arena-zone-avatar")}
                     <div class="arena-zone-label">${escapeHtml(z.name)}</div>
                     <div class="arena-zone-share">${z.share}%</div>
                 </div>
@@ -653,14 +657,13 @@ function renderPlayersList(players) {
     if (countEl) countEl.textContent = String(players.length);
     let html = "";
     players.forEach(p => {
-        const avatar = getAvatarUrl(p.avatar, p.name, p.id);
         html += `
             <div class="arena-player-card">
                 <div class="arena-player-left">
-                    <img class="arena-player-avatar" style="border-color:${p.color || '#3b82f6'}" src="${avatar}" alt="">
+                    ${playerImage(p, "arena-player-avatar", "border-color:" + (p.color || "#3b82f6"))}
                     <div>
                         <div class="arena-player-name">${escapeHtml(p.name)}</div>
-                        <div class="arena-player-sub">${p.username ? '@' + escapeHtml(p.username) : 'ID: ' + p.id}</div>
+                        <div class="arena-player-sub">${p.anonymous ? '' : p.username ? '@' + escapeHtml(p.username) : 'ID: ' + p.id}</div>
                     </div>
                 </div>
                 <div class="arena-player-right">
@@ -763,11 +766,10 @@ async function openHistoryModal() {
         let html = "";
         data.history.forEach(item => {
             const w = item.winner || {};
-            const avatar = getAvatarUrl(w.avatar, w.name, w.id);
             html += `
                 <div class="history-card">
                     <div class="history-winner-info">
-                        <img class="history-winner-avatar" style="border-color:${w.color || '#22c55e'}" src="${avatar}" alt="">
+                        ${playerImage(w, "history-winner-avatar", "border-color:" + (w.color || "#22c55e"))}
                         <div>
                             <div class="history-title">🏆 ${escapeHtml(w.name || 'Победитель')}</div>
                             <div class="history-meta">#${item.roundId} · ${escapeHtml(item.createdAt || '')} · ${w.share || 0}%</div>
@@ -868,6 +870,7 @@ function updatePingUI(ms) {
     const valEl = document.getElementById("arena-ping-val");
     const dotEl = document.getElementById("arena-ping-dot");
     if (valEl) valEl.textContent = String(ms);
+    gameEl("crash-ping-val").textContent = String(ms);
     if (dotEl) {
         dotEl.classList.remove("ping-good", "ping-medium", "ping-bad");
         if (ms < 100) {
@@ -877,6 +880,7 @@ function updatePingUI(ms) {
         } else {
             dotEl.classList.add("ping-bad");
         }
+        gameEl("crash-ping-dot").className = dotEl.className;
     }
 }
 function measurePing() {
@@ -903,6 +907,7 @@ function initWebSocket() {
         const wsUrl = `${protocol}//${window.location.host}/ws/arena`;
         arenaWs = new WebSocket(wsUrl);
         arenaWs.onopen = () => {
+            if (state.tab === "crash") arenaWs.send("crash");
             measurePing();
         };
         arenaWs.onmessage = (event) => {
@@ -917,6 +922,7 @@ function initWebSocket() {
             }
             try {
                 const data = JSON.parse(raw);
+                if (data?.crash) receiveCrash(data);
                 if (data && data.round) {
                     renderArenaRound(data.round);
                 }
@@ -1310,19 +1316,24 @@ function initApp() {
         state.user.username = freshUser.username;
         state.user.avatar = freshUser.avatar;
     }
-    fetchUserProfile();
+    syncGameArt();
+    fetchUserProfile().then(initWebSocket);
     pollActiveRound();
-    initWebSocket();
-    measurePing();
 
     const startParam = tg?.initDataUnsafe?.start_param || "";
     if (startParam === "tasks" || startParam === "earn" || window.location.hash === "#tasks" || window.location.search.includes("tasks")) {
         switchView("tasks");
     }
 
-    setInterval(pollActiveRound, 2000);
-    setInterval(fetchUserProfile, 4000);
-    setInterval(measurePing, 1000);
+    setInterval(() => {
+        if (document.hidden) return;
+        const connected = arenaWs?.readyState === WebSocket.OPEN;
+        if (state.tab === "crash") {
+            if (!connected || performance.now() - lastCrashSync > 6000) loadCrash();
+        } else if (!connected && state.tab === "arena") pollActiveRound();
+    }, 1000);
+    setInterval(() => { if (!document.hidden) fetchUserProfile(); }, 8000);
+    setInterval(() => { if (!document.hidden) measurePing(); }, 1000);
 }
 if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initApp);

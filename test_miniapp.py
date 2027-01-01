@@ -76,7 +76,50 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(url, "https://example.org:8443/app" + ("?view=tasks" if "earn" in command else ""))
                 api.reset_mock()
 
+    async def test_crash_settlement(self):
+        self.enterContext(patch.object(main, "schedule_game_referrals"))
+        game = self.client.server.app[main.CRASH]
+        with patch.object(main.secrets, "token_hex", return_value="212"):
+            game.begin(time.time())
+        for uid in (81, 82):
+            await self.client.get("/api/me", headers=headers(uid))
+            with self.db:
+                self.db.execute("UPDATE users SET balance=1000 WHERE user_id=?", (uid,))
+            await self.client.post("/api/anonymous", headers=headers(uid), json={"anonymous": True})
+            response = await self.client.post("/api/crash/1/bet", headers=headers(uid), json={"amount": 100})
+            self.assertEqual(response.status, 200)
+        other = await (await self.client.get("/api/crash", headers=headers(83))).json()
+        self.assertIsNone(other["mine"])
+        public = other["crash"]
+        self.assertIsNone(public["point"])
+        self.assertNotIn("seed", public)
+        self.assertNotIn("end", public)
+        self.assertEqual([p["name"] for p in public["players"]], ["Аноним", "Аноним"])
+        self.assertEqual(len({p["id"] for p in public["players"]}), 2)
+        self.assertEqual(main.ArenaEngine().hidden, {81, 82})
+        for action in ("bet", "cashout"):
+            res = await self.client.post("/api/crash/1/" + action, headers=headers(81), json={"amount": 100})
+            self.assertEqual(res.status, 409)
+        game.round["start"] = time.time() - 1
+        res = await self.client.post("/api/crash/1/cashout", headers=headers(81), json={})
+        win = (await res.json())["mine"]["payout"]
+        self.assertGreater(win, 100)
+        res = await self.client.post("/api/crash/1/cashout", headers=headers(81), json={})
+        self.assertEqual(res.status, 409)
+        game.round["end"] = time.time()
+        res = await self.client.post("/api/crash/1/cashout", headers=headers(82), json={})
+        self.assertEqual(res.status, 409)
+        restored = main.CrashGame()
+        restored.advance(time.time())
+        item = restored.history[0]
+        self.assertEqual(hashlib.sha256(f'1:{item["seed"]}'.encode()).hexdigest(), public["hash"])
+        self.assertEqual(item["point"], main.crash_hundredths(item["seed"]))
+        for uid, balance in ((81, 900 + win), (82, 900)):
+            row = self.db.execute("SELECT balance, games FROM users WHERE user_id=?", (uid,)).fetchone()
+            self.assertEqual(tuple(row), (balance, 1))
+
     async def test_round(self):
+        await self.client.post("/api/anonymous", headers=headers(41), json={"anonymous": True})
         profile = await self.client.get("/api/me", headers=headers(41))
         cookie = profile.cookies["arena_session"].value
         ws = await self.client.ws_connect("/ws/arena", headers={"Cookie": f"arena_session={cookie}"})
@@ -102,10 +145,15 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         arena.advance()
         self.assertEqual(main.ArenaEngine().current_round["status"], "finished")
         self.assertEqual(self.db.execute("SELECT SUM(balance) FROM users").fetchone()[0], 10000)
+        await self.client.post("/api/anonymous", headers=headers(41), json={"anonymous": False})
         res = await self.client.get("/api/arena/history", headers=headers(41))
         item = (await res.json())["history"][0]
         res = await self.client.get("/api/arena/replay/1", headers=headers(42))
         self.assertEqual((await res.json())["round"], item)
+        self.assertNotIn("user41", json.dumps(item))
+        self.assertNotIn(41, [z["playerId"] for z in item["zones"]])
+        masked = next(p for p in item["players"] if p.get("anonymous"))
+        self.assertEqual((masked["name"], masked["avatar"], masked["username"]), ("Аноним", "", ""))
         self.assertEqual(hashlib.sha256(f'1:{item["serverSeed"]}'.encode()).hexdigest(), item["roundHash"])
         await ws.close()
 

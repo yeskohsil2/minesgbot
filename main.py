@@ -1,5 +1,7 @@
 import os
 import hashlib
+import gzip
+import zipfile
 from copy import deepcopy
 from pathlib import Path
 import logging
@@ -17,7 +19,7 @@ import time
 from collections import OrderedDict
 from functools import wraps
 from typing import Optional
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit, unquote
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from aiohttp import web
@@ -260,6 +262,20 @@ CREATE TABLE IF NOT EXISTS games_history (
     result TEXT,
     win_amount INTEGER DEFAULT 0,
     created_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS anonymous_players (
+    user_id INTEGER PRIMARY KEY
+);
+
+CREATE TABLE IF NOT EXISTS crash_current (
+    id INTEGER PRIMARY KEY,
+    state TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS crash_history (
+    round_id INTEGER PRIMARY KEY,
+    data TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS arena_current (
@@ -2300,39 +2316,47 @@ def parse_ban_duration(text):
     return delta, False
 
 
+def record_game_result(user_id, game_type, bet, result, win_amount, created_at_str=None):
+    if not created_at_str:
+        created_at_str = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+    cursor.execute('''
+        INSERT INTO games_history (user_id, game_type, bet, result, win_amount, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+    ''', (user_id, game_type, bet, result, win_amount, created_at_str))
+
+    snowflakes = 0
+    if result == "win" and secrets.randbelow(4) == 0:
+        snowflakes = 1 + secrets.randbelow(3)
+
+    cursor.execute("""
+        INSERT INTO game_stats (user_id, snowflakes) VALUES (?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET snowflakes = game_stats.snowflakes + excluded.snowflakes
+        WHERE excluded.snowflakes > 0
+    """, (user_id, snowflakes))
+    if game_type in ["mines", "tower", "qwak", "diamonds", "crash", "slots", "bowling", "dice", "coin", "chest", "fishing", "scratch", "roulette", "darts", "basketball", "football", "twentyone", "gold"]:
+        try:
+            cursor.execute(f'UPDATE game_stats SET {game_type} = {game_type} + 1 WHERE user_id = ?', (user_id,))
+        except Exception:
+            pass
+
+
+def schedule_game_referrals(user_id, result, bet):
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    loop.create_task(activate_referral_if_needed(user_id))
+    if result == "lose" and bet > 0:
+        loop.create_task(process_referral_loss_cashback(user_id, bet))
+
+
 def add_game_history(user_id, game_type, bet, result, win_amount=0, created_at_str=None):
     if DEMO_GAME_CONTEXT.get():
         return
     try:
-        if not created_at_str:
-            created_at_str = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
-        cursor.execute('''
-            INSERT INTO games_history (user_id, game_type, bet, result, win_amount, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-        ''', (user_id, game_type, bet, result, win_amount, created_at_str))
-        
-        snowflakes = 0
-        if result == "win" and secrets.randbelow(4) == 0:
-            snowflakes = 1 + secrets.randbelow(3)
-
-        cursor.execute("""
-            INSERT INTO game_stats (user_id, snowflakes) VALUES (?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET snowflakes = game_stats.snowflakes + excluded.snowflakes
-            WHERE excluded.snowflakes > 0
-        """, (user_id, snowflakes))
-        if game_type in ["mines", "tower", "qwak", "diamonds", "crash", "slots", "bowling", "dice", "coin", "chest", "fishing", "scratch", "roulette", "darts", "basketball", "football", "twentyone", "gold"]:
-            try:
-                cursor.execute(f'UPDATE game_stats SET {game_type} = {game_type} + 1 WHERE user_id = ?', (user_id,))
-            except Exception:
-                pass
+        record_game_result(user_id, game_type, bet, result, win_amount, created_at_str)
         conn.commit()
-
-        try:
-            asyncio.create_task(activate_referral_if_needed(user_id))
-            if result == "lose" and bet > 0:
-                asyncio.create_task(process_referral_loss_cashback(user_id, bet))
-        except Exception:
-            pass
+        schedule_game_referrals(user_id, result, bet)
     except Exception:
         conn.rollback()
         logging.exception("Failed to record game for user %s", user_id)
@@ -19993,7 +20017,7 @@ def mark_task_completed(user_id, task_id):
 
 
 def miniapp_button(tasks=False, private=True):
-    title = "Открыть задания" if tasks else "Открыть Арену"
+    title = "Открыть задания" if tasks else "Открыть игры"
     if not private:
         payload = "earn" if tasks else "arena"
         return InlineKeyboardButton(text=title, url=f"https://t.me/{BOT_USERNAME}?start={payload}", style="primary")
@@ -20006,7 +20030,7 @@ def miniapp_button(tasks=False, private=True):
 async def cmd_arena(message: types.Message):
     button = miniapp_button(private=message.chat.type == "private")
     await message.answer(
-        "⚔️ Арена · Делай ставки, следи за раундами и выполняй задания.",
+        "🎮 Игры · Краш и Арена",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]),
     )
 
@@ -21089,6 +21113,8 @@ ARENA_ZONE_COLORS = [
 class ArenaEngine:
     def __init__(self):
         self.active_users = {}
+        self.hidden = {row[0] for row in conn.execute("SELECT user_id FROM anonymous_players")}
+        self.privacy_version = 0
         self.sockets = set()
         self.sessions = OrderedDict()
         row = conn.execute("SELECT state FROM arena_current WHERE id = 1").fetchone()
@@ -21541,7 +21567,7 @@ class ArenaEngine:
             "roundHash": r["round_hash"], "serverSeed": r["server_seed"], "createdAt": r["createdAtStr"],
         }
         conn.execute("INSERT INTO arena_history (round_id, data) VALUES (?, ?)",
-                     (r["id"], json.dumps(record, ensure_ascii=False)))
+                     (r["id"], json.dumps(public_players(record, self.hidden), ensure_ascii=False)))
         paid = conn.execute(
             "UPDATE users SET balance = balance + ?, games = games + 1, "
             "max_balance = MAX(COALESCE(max_balance, 0), balance + ?) WHERE user_id = ?",
@@ -21553,6 +21579,9 @@ class ArenaEngine:
         r["statusStartedAt"] = time.time()
 
     def get_public_state(self):
+        return public_players(self.round_state(), self.hidden)
+
+    def round_state(self):
         r = self.current_round
         if not r:
             return None
@@ -21583,6 +21612,207 @@ class ArenaEngine:
             "liveStartedAt": r.get("liveStartedAt"),
             "serverTime": int(now * 1000)
         }
+
+
+def public_players(data, hidden):
+    if not hidden:
+        return data
+    aliases = {
+        p["id"]: f"anon-{index}" for index, p in enumerate(data["players"]) if p["id"] in hidden
+    }
+    if not aliases:
+        return data
+
+    def redact(player, key="id"):
+        if not player or player[key] not in aliases:
+            return player
+        return dict(player, **{key: aliases[player[key]]}, name="Аноним", avatar="", username="", anonymous=True)
+
+    result = dict(data, players=[redact(p) for p in data["players"]])
+    if "zones" in data:
+        result["zones"] = [redact(z, "playerId") for z in data["zones"]]
+        result["winner"] = redact(data.get("winner"))
+    return result
+
+
+async def set_anonymous(request):
+    uid = request[APP_USER].id
+    enabled = (await request_body(request)).get("anonymous")
+    if type(enabled) is not bool:
+        raise web.HTTPBadRequest(text="Укажи режим анонимности")
+    arena = request.app[ARENA]
+    with conn:
+        if enabled:
+            conn.execute("INSERT OR IGNORE INTO anonymous_players (user_id) VALUES (?)", (uid,))
+        else:
+            conn.execute("DELETE FROM anonymous_players WHERE user_id = ?", (uid,))
+    if enabled:
+        arena.hidden.add(uid)
+    else:
+        arena.hidden.discard(uid)
+    arena.privacy_version += 1
+    return web.json_response({"anonymous": enabled})
+
+
+CRASH_GROWTH = math.log(10) / 6.6
+
+
+def crash_hundredths(seed):
+    digest = hashlib.sha256(seed.encode()).hexdigest()
+    unit = int(digest[:13], 16) / (1 << 52)
+    return max(100, math.floor(97 / (1 - unit) + 0.5))
+
+
+class CrashGame:
+    def __init__(self):
+        self.viewers = {}
+        self.revision = 0
+        row = conn.execute("SELECT state FROM crash_current WHERE id = 1").fetchone()
+        self.round = json.loads(row[0]) if row else None
+        self.history = [
+            json.loads(row[0]) for row in conn.execute("SELECT data FROM crash_history ORDER BY round_id DESC LIMIT 10")
+        ]
+
+    def save(self, state):
+        conn.execute("INSERT OR REPLACE INTO crash_current (id, state) VALUES (1, ?)",
+                     (json.dumps(state, ensure_ascii=False),))
+
+    def begin(self, now):
+        number = self.history[0]["id"] + 1 if self.history else 1
+        seed = secrets.token_hex(16)
+        point = crash_hundredths(seed)
+        state = {
+            "id": number, "seed": seed, "hash": hashlib.sha256(f"{number}:{seed}".encode()).hexdigest(),
+            "point": point, "start": now + 5, "end": now + 5 + math.log(point / 100) / CRASH_GROWTH,
+            "players": [], "settled": False,
+        }
+        with conn:
+            self.save(state)
+        self.round = state
+        self.revision += 1
+
+    def advance(self, now, start=False):
+        r = self.round
+        if r and now >= r["end"] and not r["settled"]:
+            record = {"id": r["id"], "seed": r["seed"], "hash": r["hash"], "point": r["point"]}
+            losers = [p for p in r["players"] if not p["payout"]]
+            with conn:
+                conn.execute("INSERT INTO crash_history (round_id, data) VALUES (?, ?)",
+                             (r["id"], json.dumps(record)))
+                conn.execute("DELETE FROM crash_history WHERE round_id <= ?", (r["id"] - 100,))
+                for player in losers:
+                    conn.execute("UPDATE users SET games = games + 1, lost = lost + ? WHERE user_id = ?",
+                                 (player["bet"], player["id"]))
+                    record_game_result(player["id"], "crash", player["bet"], "lose", 0)
+                self.save(dict(r, settled=True))
+            r["settled"] = True
+            self.history = [record, *self.history[:9]]
+            self.revision += 1
+            for player in losers:
+                schedule_game_referrals(player["id"], "lose", player["bet"])
+        if start and (not r or now >= r["end"] + 5):
+            self.begin(now)
+
+    def play(self, user, round_id, action, amount):
+        now = time.time()
+        self.advance(now)
+        r = self.round
+        if not r or r["id"] != round_id or r["settled"]:
+            raise web.HTTPConflict(text="Раунд уже завершён")
+        bet = next((p for p in r["players"] if p["id"] == user.id), None)
+        if action == "bet":
+            if now >= r["start"] or bet:
+                raise web.HTTPConflict(text="Ставки закрыты или ставка уже принята")
+            if type(amount) is not int or not 1 <= amount <= 9007199254740991:
+                raise web.HTTPBadRequest(text="Укажи целое число m¢")
+            player = {"id": user.id, "name": user.first_name, "username": user.username,
+                      "avatar": app_avatar(user), "bet": amount, "payout": 0, "at": None}
+            updated = dict(r, players=[*r["players"], player])
+            with conn:
+                if not conn.execute("UPDATE users SET balance = balance - ? WHERE user_id = ? AND balance >= ?",
+                                    (amount, user.id, amount)).rowcount:
+                    raise web.HTTPConflict(text="Недостаточно mCoin")
+                self.save(updated)
+        else:
+            if now < r["start"] or not bet or bet["payout"]:
+                raise web.HTTPConflict(text="Нет активной ставки")
+            at = min(r["point"] - 1, int(100 * math.exp(CRASH_GROWTH * (now - r["start"]))))
+            payout = min(9007199254740991, bet["bet"] * at // 100)
+            player = dict(bet, payout=payout, at=at)
+            updated = dict(r, players=[player if p is bet else p for p in r["players"]])
+            with conn:
+                paid = conn.execute(
+                    "UPDATE users SET balance = balance + ?, games = games + 1, "
+                    "max_balance = MAX(COALESCE(max_balance, 0), balance + ?) WHERE user_id = ?",
+                    (payout, payout, user.id),
+                ).rowcount
+                if not paid:
+                    raise web.HTTPConflict(text="Не удалось зачислить выигрыш")
+                record_game_result(user.id, "crash", bet["bet"], "win", payout)
+                self.save(updated)
+        self.round = updated
+        self.revision += 1
+        if action == "cashout":
+            schedule_game_referrals(user.id, "win", bet["bet"])
+
+    def snapshot(self, hidden):
+        r = self.round
+        now = time.time()
+        phase = "crashed" if r["settled"] else "waiting" if now < r["start"] else "flying"
+        return public_players({
+            "id": r["id"], "hash": r["hash"], "phase": phase, "start": r["start"],
+            "now": now, "point": r["point"] if r["settled"] else None,
+            "history": self.history, "players": r["players"], "version": self.revision,
+        }, hidden)
+
+    def own_bet(self, uid):
+        for player in self.round["players"]:
+            if player["id"] == uid:
+                return {k: player[k] for k in ("bet", "at", "payout")}
+        return None
+
+
+CRASH = web.AppKey("crash", CrashGame)
+
+
+async def crash_api(request):
+    game = request.app[CRASH]
+    user = request[APP_USER]
+    if request.method == "POST":
+        action = request.match_info["action"]
+        if action == "bet" and is_demo_user(user.id):
+            raise web.HTTPForbidden(text="Для участия отключи деморежим в боте")
+        data = await request_body(request)
+        game.play(user, int(request.match_info["round_id"]), action, data.get("amount"))
+    else:
+        game.advance(time.time(), start=True)
+    state = game.snapshot(request.app[ARENA].hidden)
+    return web.json_response({"crash": state, "mine": game.own_bet(user.id), "balance": get_user(user.id)["balance"]})
+
+
+async def crash_ticker(app):
+    game = app[CRASH]
+    arena = app[ARENA]
+    last = None
+    while True:
+        try:
+            now = time.time()
+            game.advance(now, start=bool(game.viewers))
+            if game.viewers:
+                key = (game.revision, now >= game.round["start"], arena.privacy_version, tuple(game.viewers))
+                if last != key:
+                    state = game.snapshot(arena.hidden)
+                    bills = {p["id"]: {k: p[k] for k in ("bet", "at", "payout")} for p in game.round["players"]}
+                    payload = json.dumps(state, ensure_ascii=False)
+                    sends = []
+                    for ws, uid in tuple(game.viewers.items()):
+                        message = '{"crash":' + payload + ',"mine":' + json.dumps(bills.get(uid)) + '}'
+                        sends.append(asyncio.wait_for(ws.send_str(message), 1))
+                    await asyncio.gather(*sends, return_exceptions=True)
+                    last = key
+        except Exception:
+            logging.exception("Crash update failed")
+        await asyncio.sleep(0.1 if game.viewers else 0.5)
 
 
 ARENA = web.AppKey("arena", ArenaEngine)
@@ -21629,6 +21859,8 @@ def app_session(request):
 async def miniapp_avatar(request):
     uid = app_session(request)
     target = int(request.match_info["user_id"])
+    if target != uid and target in request.app[ARENA].hidden:
+        raise web.HTTPNotFound()
     if target != uid and not conn.execute("SELECT 1 FROM users WHERE user_id = ?", (target,)).fetchone():
         raise web.HTTPNotFound()
     try:
@@ -21648,6 +21880,7 @@ async def miniapp_profile(request):
     response = web.json_response({"user": {
         "id": user.id, "first_name": account["first_name"] or user.first_name,
         "username": user.username, "avatar": app_avatar(user),
+        "anonymous": user.id in request.app[ARENA].hidden,
         "balance": account["balance"], "mp_balance": account["mp_balance"],
     }})
     sessions = request.app[ARENA].sessions
@@ -21769,14 +22002,14 @@ async def arena_join(request):
 
 async def arena_history(request):
     rows = conn.execute("SELECT data FROM arena_history ORDER BY round_id DESC LIMIT 30")
-    return web.json_response({"history": [json.loads(row[0]) for row in rows]})
+    return web.json_response({"history": [public_players(json.loads(row[0]), request.app[ARENA].hidden) for row in rows]})
 
 
 async def arena_replay(request):
     row = conn.execute("SELECT data FROM arena_history WHERE round_id = ?", (request.match_info["round_id"],)).fetchone()
     if not row:
         raise web.HTTPNotFound(text="Раунд не найден")
-    return web.json_response({"round": json.loads(row[0])})
+    return web.json_response({"round": public_players(json.loads(row[0]), request.app[ARENA].hidden)})
 
 
 async def arena_socket(request):
@@ -21792,7 +22025,11 @@ async def arena_socket(request):
         arena.sockets.add(ws)
         await ws.send_json({"type": "round_update", "round": arena.get_public_state()})
         async for msg in ws:
-            if msg.data == "ping":
+            if msg.data == "crash":
+                request.app[CRASH].viewers[ws] = uid
+            elif msg.data == "leave_crash":
+                request.app[CRASH].viewers.pop(ws, None)
+            elif msg.data == "ping":
                 try:
                     app_session(request)
                 except web.HTTPUnauthorized:
@@ -21802,6 +22039,7 @@ async def arena_socket(request):
                 await ws.send_str("pong")
     finally:
         arena.sockets.discard(ws)
+        request.app[CRASH].viewers.pop(ws, None)
     return ws
 
 
@@ -21812,7 +22050,7 @@ async def arena_ticker(arena):
             arena.advance()
             if arena.sockets:
                 state = arena.get_public_state()
-                key = (state["id"], state["status"], state["totalBank"], state["timeLeft"], state["onlineCount"])
+                key = (state["id"], state["status"], state["totalBank"], state["timeLeft"], state["onlineCount"], arena.privacy_version)
                 if key != last:
                     last = key
                     payload = json.dumps({"type": "round_update", "round": state}, ensure_ascii=False)
@@ -21827,12 +22065,13 @@ async def arena_ticker(arena):
 
 async def arena_lifecycle(app):
     ticker = asyncio.create_task(arena_ticker(app[ARENA]))
+    crash = asyncio.create_task(crash_ticker(app))
     try:
         yield
     finally:
         ticker.cancel()
-        with suppress(asyncio.CancelledError):
-            await ticker
+        crash.cancel()
+        await asyncio.gather(ticker, crash, return_exceptions=True)
 
 
 async def close_arena_sockets(app):
@@ -21879,10 +22118,33 @@ class DynamicAssetRotator:
                             headers={"Cache-Control": "private, no-cache"})
 
 
+def register_game_assets(app):
+    root = Path(BASE_DIR) / "public"
+    animations = {}
+    for name in ("rocket", "explosion", "mask", "games", "tasks", "profile"):
+        with zipfile.ZipFile(root / "animations" / f"{name}.lottie") as archive:
+            animations[name] = gzip.compress(archive.read("animations/animation.json"), compresslevel=2)
+
+    async def animation(request):
+        name = request.match_info["name"]
+        if name not in animations:
+            raise web.HTTPNotFound()
+        return web.Response(body=animations[name], content_type="application/json",
+                            headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=86400"})
+
+    async def frontend(request):
+        return web.FileResponse(root / request.match_info["file"], headers={"Cache-Control": "no-cache"})
+
+    app.router.add_get(r"/animations/{name:[a-z]+}.json", animation)
+    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|games\.js|games\.css|lottie_light\.min\.js}", frontend)
+
+
 def register_miniapp(app, endpoint):
     dp["miniapp_url"] = endpoint._replace(path="/app").geturl()
     assets = DynamicAssetRotator()
     app[ARENA] = ArenaEngine()
+    app[CRASH] = CrashGame()
+    register_game_assets(app)
     app[ARENA].origin = endpoint._replace(path="").geturl()
     app.cleanup_ctx.append(arena_lifecycle)
     app.on_shutdown.append(close_arena_sockets)
@@ -21892,6 +22154,9 @@ def register_miniapp(app, endpoint):
     app.router.add_get("/indexapp_mines.js", assets.javascript)
     app.router.add_get(r"/{filename:indexapp_[a-f0-9]+\.js}", assets.javascript)
     app.router.add_get("/api/me", miniapp_profile)
+    app.router.add_post("/api/anonymous", set_anonymous)
+    app.router.add_get("/api/crash", crash_api)
+    app.router.add_post(r"/api/crash/{round_id:[0-9]{1,16}}/{action:bet|cashout}", crash_api)
     app.router.add_get(r"/api/avatar/{user_id:[0-9]{1,18}}", miniapp_avatar)
     app.router.add_get("/api/tasks", miniapp_tasks)
     app.router.add_post("/api/tasks/check", miniapp_check_task)
