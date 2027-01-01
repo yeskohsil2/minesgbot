@@ -1,4 +1,4 @@
-const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+const tg = window.Telegram?.WebApp ?? null;
 if (tg) {
     try {
         if (typeof tg.ready === "function") tg.ready();
@@ -11,114 +11,61 @@ if (tg) {
         if (typeof tg.setBackgroundColor === "function") tg.setBackgroundColor('#0a0a0a');
     } catch (_) {}
 }
-const ARENA_BALL_SPINUP_MS = 1150;
-const ARENA_BALL_LAUNCH_DELAY_MS = 1000;
-const ARENA_BALL_MIN_COORD = 0;
-const ARENA_BALL_MAX_COORD = 100;
-const ARENA_BALL_SIMULATION_FPS = 60;
-const ARENA_BALL_RESTITUTION = 0.93;
-const ARENA_BALL_DRAG_PER_SECOND = 0.6;
-const ARENA_BALL_STOP_SPEED = 5;
-const ARENA_BALL_MAX_MOTION_MS = 28000;
-const ARENA_CAMERA_FOLLOW_MS = 3000;
-const ARENA_CAMERA_FULL_ZOOM_BEFORE_END_MS = 700;
-function extractTelegramUser() {
+const SPIN_MS = 1150;
+const START_MS = SPIN_MS + 1000;
+const FPS = 60;
+const BOUNCE = 0.93;
+const DRAG = 0.6;
+const STOP = 5;
+const MAX_MS = 28000;
+const FOLLOW_MS = 3000;
+const AEMS = 700;
+
+function tgUser() {
+    const guest = {id: 100001, firstName: "Игрок", username: "", avatar: ""};
     try {
-        if (tg?.initDataUnsafe?.user?.id) {
-            const u = tg.initDataUnsafe.user;
+        const query = new URLSearchParams(location.search);
+        const hash = new URLSearchParams(location.hash.slice(1));
+        let user = tg?.initDataUnsafe?.user;
+        if (!user?.id) {
+            for (const raw of [tg?.initData, hash.get("tgWebAppData"), query.get("tgWebAppData")]) {
+                if (!raw) continue;
+                user = JSON.parse(new URLSearchParams(raw).get("user") || "null");
+                if (user?.id) break;
+            }
+        }
+        if (user?.id) {
             return {
-                id: Number(u.id),
-                firstName: u.first_name || "Игрок",
-                username: u.username || "",
-                avatar: u.photo_url || ""
+                id: Number(user.id),
+                firstName: user.first_name || guest.firstName,
+                username: user.username || "",
+                avatar: user.photo_url || ""
             };
         }
-        const rawInit = tg?.initData || "";
-        if (rawInit) {
-            const params = new URLSearchParams(rawInit);
-            const userStr = params.get("user");
-            if (userStr) {
-                const u = JSON.parse(userStr);
-                if (u && u.id) {
-                    return {
-                        id: Number(u.id),
-                        firstName: u.first_name || "Игрок",
-                        username: u.username || "",
-                        avatar: u.photo_url || ""
-                    };
-                }
-            }
+        const id = Number(query.get("user_id") || query.get("id"));
+        if (id > 0) {
+            return {
+                id,
+                firstName: query.get("first_name") || query.get("name") || guest.firstName,
+                username: query.get("username") || "",
+                avatar: query.get("photo_url") || query.get("avatar") || ""
+            };
         }
-        if (window.location.hash) {
-            const hashStr = window.location.hash.substring(1);
-            const hashParams = new URLSearchParams(hashStr);
-            const tgData = hashParams.get("tgWebAppData");
-            if (tgData) {
-                const inner = new URLSearchParams(tgData);
-                const userStr = inner.get("user");
-                if (userStr) {
-                    const u = JSON.parse(userStr);
-                    if (u && u.id) {
-                        return {
-                            id: Number(u.id),
-                            firstName: u.first_name || "Игрок",
-                            username: u.username || "",
-                            avatar: u.photo_url || ""
-                        };
-                    }
-                }
-            }
+        const cached = JSON.parse(localStorage.getItem("mines_tg_user") || "null");
+        if (cached?.id && cached.id !== guest.id) {
+            return {
+                id: Number(cached.id),
+                firstName: cached.firstName || cached.first_name || guest.firstName,
+                username: cached.username || "",
+                avatar: cached.avatar || cached.photo_url || ""
+            };
         }
-        if (window.location.search) {
-            const searchParams = new URLSearchParams(window.location.search);
-            const tgData = searchParams.get("tgWebAppData");
-            if (tgData) {
-                const inner = new URLSearchParams(tgData);
-                const userStr = inner.get("user");
-                if (userStr) {
-                    const u = JSON.parse(userStr);
-                    if (u && u.id) {
-                        return {
-                            id: Number(u.id),
-                            firstName: u.first_name || "Игрок",
-                            username: u.username || "",
-                            avatar: u.photo_url || ""
-                        };
-                    }
-                }
-            }
-            const uid = searchParams.get("user_id") || searchParams.get("id");
-            if (uid && Number(uid) > 0) {
-                return {
-                    id: Number(uid),
-                    firstName: searchParams.get("first_name") || searchParams.get("name") || "Игрок",
-                    username: searchParams.get("username") || "",
-                    avatar: searchParams.get("photo_url") || searchParams.get("avatar") || ""
-                };
-            }
-        }
-        const cached = localStorage.getItem("mines_tg_user");
-        if (cached) {
-            const u = JSON.parse(cached);
-            if (u && u.id && u.id !== 100001) {
-                return {
-                    id: Number(u.id),
-                    firstName: u.firstName || u.first_name || "Игрок",
-                    username: u.username || "",
-                    avatar: u.avatar || u.photo_url || ""
-                };
-            }
-        }
-    } catch (e) {
-        console.error("extractTelegramUser error:", e);
+    } catch (err) {
+        console.error("tgUser", err);
     }
-    return {
-        id: 100001,
-        firstName: "Игрок",
-        username: "",
-        avatar: ""
-    };
+    return guest;
 }
+
 function saveUser(u) {
     if (!u || !u.id || u.id === 100001) return;
     try {
@@ -130,24 +77,17 @@ function saveUser(u) {
         }));
     } catch (_) {}
 }
-const initialUser = extractTelegramUser();
+const initialUser = tgUser();
 saveUser(initialUser);
 const state = {
     tab: "games",
-    user: {
-        id: initialUser.id,
-        firstName: initialUser.firstName,
-        username: initialUser.username,
-        balance: 0,
-        mp_balance: 0,
-        avatar: initialUser.avatar
-    },
+    user: {...initialUser, balance: 0, mp_balance: 0},
     activeRound: null,
-    arenaAnimatingRoundId: "",
-    arenaTimeOffsetMs: 0
+    animId: "",
+    clockOffset: 0
 };
 function arenaNowMs() {
-    return Date.now() + (state.arenaTimeOffsetMs || 0);
+    return Date.now() + (state.clockOffset || 0);
 }
 function getAvatarUrl(avatar, name = "Игрок", id = 1) {
     if (avatar && typeof avatar === 'string' && (avatar.startsWith('http') || avatar.startsWith('/')) && !avatar.includes('dicebear')) {
@@ -184,8 +124,8 @@ function triggerHaptic(style = "medium") {
     } catch (_) {}
 }
 function showToast(text, type = "ok") {
-    const box = document.getElementById("toast-center");
-    const chip = document.getElementById("toast-chip");
+    const box = byId("toast-center");
+    const chip = byId("toast-chip");
     if (!box || !chip) {
         alert(text);
         return;
@@ -267,27 +207,27 @@ async function fetchUserProfile() {
     }
 }
 function renderUserHeader() {
-    const balEl = document.getElementById("user-balance-val") || document.getElementById("header-balance-val") || document.getElementById("balance-val");
+    const balEl = byId("user-balance-val") || byId("header-balance-val") || byId("balance-val");
     if (balEl) balEl.textContent = `${formatNumber(state.user.balance)} m¢`;
-    const pBalEl = document.getElementById("profile-balance");
+    const pBalEl = byId("profile-balance");
     if (pBalEl) pBalEl.textContent = `${formatNumber(state.user.balance)} m¢`;
-    const pMpBal = document.getElementById("profile-mp-balance");
+    const pMpBal = byId("profile-mp-balance");
     if (pMpBal) pMpBal.textContent = `${formatNumber(state.user.mp_balance || 0)} MP`;
-    const tMpVal = document.getElementById("tasks-mp-val");
+    const tMpVal = byId("tasks-mp-val");
     if (tMpVal) tMpVal.textContent = formatNumber(state.user.mp_balance || 0);
-    const pName = document.getElementById("profile-name");
+    const pName = byId("profile-name");
     if (pName) pName.textContent = state.user.firstName;
-    const pUser = document.getElementById("profile-username");
+    const pUser = byId("profile-username");
     if (pUser) pUser.textContent = state.user.username ? `@${state.user.username}` : `ID: ${state.user.id}`;
-    const pAv = document.getElementById("profile-avatar");
+    const pAv = byId("profile-avatar");
     if (pAv) pAv.src = state.user.avatar;
 }
 function switchView(tabName) {
     state.tab = tabName;
     document.querySelectorAll(".panel, .game-view").forEach(el => el.classList.remove("active"));
     document.querySelectorAll(".tab-btn").forEach(el => el.classList.remove("active"));
-    const targetPanel = document.getElementById(`panel-${tabName}`) || document.getElementById(`games-${tabName}-view`) || document.getElementById(`view-${tabName}`);
-    const targetTab = document.querySelector(`.tab-btn[data-tab="${tabName}"]`) || document.getElementById(`tab-${tabName}`);
+    const targetPanel = byId(`panel-${tabName}`) || byId(`games-${tabName}-view`) || byId(`view-${tabName}`);
+    const targetTab = document.querySelector(`.tab-btn[data-tab="${tabName}"]`) || byId(`tab-${tabName}`);
     if (targetPanel) targetPanel.classList.add("active");
     if (targetTab) targetTab.classList.add("active");
     selectGameTab(tabName);
@@ -296,15 +236,15 @@ function switchView(tabName) {
     }
     triggerHaptic("light");
 }
-function getArenaZoomStage() {
-    return document.getElementById("arena-field-stage") || document.getElementById("arena-stage");
+function zoomStage() {
+    return byId("arena-field-stage") || byId("arena-stage");
 }
-function arenaArrowTransform(angle) {
+function arrowPose(angle) {
     return `translate(-50%, -50%) rotate(${Number(angle) || 0}deg) translateX(32px)`;
 }
 function placeArenaBall(target, angle = 0) {
-    const ball = document.getElementById("arena-ball");
-    const arrow = document.getElementById("arena-ball-arrow");
+    const ball = byId("arena-ball");
+    const arrow = byId("arena-ball-arrow");
     if (!ball || !target) return;
     ball.classList.add("live");
     ball.style.left = `${target.x}%`;
@@ -312,16 +252,16 @@ function placeArenaBall(target, angle = 0) {
     ball.style.transform = `translate(-50%, -50%) rotate(${Number(angle) || 0}deg)`;
     if (arrow) arrow.classList.remove("live");
 }
-let arenaBounceTimers = [];
-function clearArenaBounceTimers() {
-    arenaBounceTimers.forEach(t => clearTimeout(t));
-    arenaBounceTimers = [];
+let bounceTimers = [];
+function clearBounces() {
+    bounceTimers.forEach(t => clearTimeout(t));
+    bounceTimers = [];
 }
 function hideArenaBall() {
-    clearArenaBounceTimers();
-    const ball = document.getElementById("arena-ball");
-    const arrow = document.getElementById("arena-ball-arrow");
-    const stage = getArenaZoomStage();
+    clearBounces();
+    const ball = byId("arena-ball");
+    const arrow = byId("arena-ball-arrow");
+    const stage = zoomStage();
     if (ball) {
         ball.getAnimations().forEach((anim) => anim.cancel());
         ball.classList.remove("live");
@@ -336,78 +276,77 @@ function hideArenaBall() {
         arrow.style.opacity = "";
     }
     if (stage) {
-        resetArenaFieldZoom();
+        resetZoom();
     }
 }
-function resetArenaFieldZoom() {
-    const stage = getArenaZoomStage();
+function resetZoom() {
+    const stage = zoomStage();
     if (!stage) return;
     stage.getAnimations().forEach((anim) => anim.cancel());
     stage.style.transform = "scale(1)";
     stage.style.transformOrigin = "50% 50%";
 }
-function buildArenaBallFrames(round) {
+function ballFrames(round) {
     const start = round?.ballSpawnPosition || round?.targetPosition || { x: 50, y: 50 };
     const angle = Number(round.ballAngle || 0);
     const speed = Math.max(0, Number(round.ballSpeed || 1100));
     const durationMs = Math.max(1000, Number(round.ballDuration || 9) * 1000);
-    const min = ARENA_BALL_MIN_COORD;
-    const max = ARENA_BALL_MAX_COORD;
+    const min = 0, max = 100;
     let x = Math.max(min, Math.min(max, Number(start.x ?? 50)));
     let y = Math.max(min, Math.min(max, Number(start.y ?? 50)));
     const rad = (angle * Math.PI) / 180;
     let vx = Math.cos(rad) * speed;
     let vy = Math.sin(rad) * speed;
-    const spinDirection = Math.sin(rad) >= 0 ? 1 : -1;
-    const spinOffset = ARENA_BALL_SPINUP_MS / durationMs;
-    const launchOffset = (ARENA_BALL_SPINUP_MS + ARENA_BALL_LAUNCH_DELAY_MS) / durationMs;
+    const spinDir = Math.sin(rad) >= 0 ? 1 : -1;
+    const spinOffset = SPIN_MS / durationMs;
+    const launchOffset = START_MS / durationMs;
     const spinEase1 = spinOffset * 0.22;
     const spinEase2 = spinOffset * 0.5;
     const spinEase3 = spinOffset * 0.76;
-    const spinTravel = 6480 * spinDirection;
-    const spinEndRotate = angle + spinTravel;
+    const spinTravel = 6480 * spinDir;
+    const endAngle = angle + spinTravel;
     const points = [
         { x, y, scale: 0.35, opacity: 0, rotate: angle, offset: 0 },
         { x, y, scale: 1.06, opacity: 1, rotate: angle + spinTravel * 0.56, offset: spinEase1 },
         { x, y, scale: 1.03, opacity: 1, rotate: angle + spinTravel * 0.82, offset: spinEase2 },
         { x, y, scale: 1, opacity: 1, rotate: angle + spinTravel * 0.96, offset: spinEase3 },
-        { x, y, scale: 1, opacity: 1, rotate: spinEndRotate, offset: spinOffset },
-        { x, y, scale: 1, opacity: 1, rotate: spinEndRotate, offset: launchOffset }
+        { x, y, scale: 1, opacity: 1, rotate: endAngle, offset: spinOffset },
+        { x, y, scale: 1, opacity: 1, rotate: endAngle, offset: launchOffset }
     ];
-    const dt = 1 / ARENA_BALL_SIMULATION_FPS;
-    const maxSteps = Math.max(1, Math.round((ARENA_BALL_MAX_MOTION_MS / 1000) * ARENA_BALL_SIMULATION_FPS));
-    const drag = Math.pow(ARENA_BALL_DRAG_PER_SECOND, dt);
-    let elapsedMotionMs = 0;
+    const dt = 1 / FPS;
+    const maxSteps = Math.max(1, Math.round((MAX_MS / 1000) * FPS));
+    const drag = Math.pow(DRAG, dt);
+    let elapsedMs = 0;
     for (let step = 1; step <= maxSteps; step += 1) {
         x += vx * dt;
         y += vy * dt;
-        elapsedMotionMs += dt * 1000;
+        elapsedMs += dt * 1000;
         if (x < min) {
             x = min + (min - x);
-            vx = Math.abs(vx) * ARENA_BALL_RESTITUTION;
+            vx = Math.abs(vx) * BOUNCE;
         } else if (x > max) {
             x = max - (x - max);
-            vx = -Math.abs(vx) * ARENA_BALL_RESTITUTION;
+            vx = -Math.abs(vx) * BOUNCE;
         }
         if (y < min) {
             y = min + (min - y);
-            vy = Math.abs(vy) * ARENA_BALL_RESTITUTION;
+            vy = Math.abs(vy) * BOUNCE;
         } else if (y > max) {
             y = max - (y - max);
-            vy = -Math.abs(vy) * ARENA_BALL_RESTITUTION;
+            vy = -Math.abs(vy) * BOUNCE;
         }
         x = Math.max(min, Math.min(max, x));
         y = Math.max(min, Math.min(max, y));
         vx *= drag;
         vy *= drag;
-        const isStopped = Math.hypot(vx, vy) <= ARENA_BALL_STOP_SPEED;
+        const isStopped = Math.hypot(vx, vy) <= STOP;
         points.push({
             x,
             y,
             scale: 1,
             opacity: 1,
-            rotate: spinEndRotate,
-            offset: Math.min(1, (ARENA_BALL_SPINUP_MS + ARENA_BALL_LAUNCH_DELAY_MS + elapsedMotionMs) / durationMs)
+            rotate: endAngle,
+            offset: Math.min(1, (START_MS + elapsedMs) / durationMs)
         });
         if (isStopped) break;
     }
@@ -423,24 +362,23 @@ function buildArenaBallFrames(round) {
 }
 async function animateArenaBall(round, customStage = null, customBall = null, customArrow = null, isReplay = false) {
     const roundKey = String(round?.id || "");
-    const ball = customBall || document.getElementById("arena-ball");
-    const arrow = customArrow || document.getElementById("arena-ball-arrow");
-    const stage = customStage || getArenaZoomStage();
+    const ball = customBall || byId("arena-ball");
+    const arrow = customArrow || byId("arena-ball-arrow");
+    const stage = customStage || zoomStage();
     if (!roundKey || !ball || !stage || !round?.targetPosition) return;
-    if (!isReplay && state.arenaAnimatingRoundId === `${roundKey}:live`) return;
-    if (!isReplay) state.arenaAnimatingRoundId = `${roundKey}:live`;
+    if (!isReplay && state.animId === `${roundKey}:live`) return;
+    if (!isReplay) state.animId = `${roundKey}:live`;
     const durationMs = Math.max(1000, Number(round.ballDuration || 9) * 1000);
-    const spawnX = round.ballSpawnPosition?.x ?? 50;
-    const spawnY = round.ballSpawnPosition?.y ?? 50;
-    const spinOffset   = Math.min(0.8, ARENA_BALL_SPINUP_MS / durationMs);
-    const launchOffset = Math.min(0.95, (ARENA_BALL_SPINUP_MS + ARENA_BALL_LAUNCH_DELAY_MS) / durationMs);
-    const spinupFrames = [
-        { left: `${spawnX}%`, top: `${spawnY}%`, opacity: 0, offset: 0,                    transform: `translate(-50%, -50%) scale(0.35)` },
-        { left: `${spawnX}%`, top: `${spawnY}%`, opacity: 1, offset: spinOffset * 0.22,    transform: `translate(-50%, -50%) scale(1.06)` },
-        { left: `${spawnX}%`, top: `${spawnY}%`, opacity: 1, offset: spinOffset * 0.5,     transform: `translate(-50%, -50%) scale(1.03)` },
-        { left: `${spawnX}%`, top: `${spawnY}%`, opacity: 1, offset: spinOffset,           transform: `translate(-50%, -50%) scale(1)` },
-        { left: `${spawnX}%`, top: `${spawnY}%`, opacity: 1, offset: launchOffset,         transform: `translate(-50%, -50%) scale(1)` }
-    ];
+    const timing = {duration: durationMs, easing: "linear", fill: "both"};
+    const spawn = {
+        left: `${round.ballSpawnPosition?.x ?? 50}%`,
+        top: `${round.ballSpawnPosition?.y ?? 50}%`
+    };
+    const spinOffset = Math.min(0.8, SPIN_MS / durationMs);
+    const launchOffset = Math.min(0.95, START_MS / durationMs);
+    const spinFrame = (offset, scale, opacity = 1) => ({
+        ...spawn, opacity, offset, transform: `translate(-50%, -50%) scale(${scale})`
+    });
     let frames;
     const serverTraj = round.ballTrajectory;
     if (serverTraj && serverTraj.keyframes && serverTraj.keyframes.length >= 2) {
@@ -453,12 +391,19 @@ async function animateArenaBall(round, customStage = null, customBall = null, cu
             offset:    Math.max(launchOffset, Math.min(1, launchOffset + Number(k.t || 0) * motionRange)),
             transform: `translate(-50%, -50%) scale(1) rotate(${k.angle || 0}deg)`
         }));
-        frames = [...spinupFrames, ...motionFrames];
+        frames = [
+            spinFrame(0, 0.35, 0),
+            spinFrame(spinOffset * 0.22, 1.06),
+            spinFrame(spinOffset * 0.5, 1.03),
+            spinFrame(spinOffset, 1),
+            spinFrame(launchOffset, 1),
+            ...motionFrames
+        ];
         if (frames[frames.length - 1].offset < 1) {
             frames.push({ ...frames[frames.length - 1], offset: 1 });
         }
     } else {
-        const rawFrames = buildArenaBallFrames(round);
+        const rawFrames = ballFrames(round);
         frames = rawFrames.map((frame) => ({
             ...frame,
             offset: Math.max(0, Math.min(1, Number(frame.offset || 0)))
@@ -478,12 +423,8 @@ async function animateArenaBall(round, customStage = null, customBall = null, cu
         arrow.style.display = "block";
     }
     stage.style.transformOrigin = "50% 50%";
-    ball.animate(frames, {
-        duration: durationMs,
-        easing: "linear",
-        fill: "both"
-    });
-    clearArenaBounceTimers();
+    ball.animate(frames, timing);
+    clearBounces();
     if (serverTraj && serverTraj.keyframes) {
         const motionDurationMs = (1.0 - launchOffset) * durationMs;
         const launchDelayMs = launchOffset * durationMs;
@@ -493,38 +434,37 @@ async function animateArenaBall(round, customStage = null, customBall = null, cu
                 const timer = setTimeout(() => {
                     triggerHaptic("medium");
                 }, Math.max(0, delay));
-                arenaBounceTimers.push(timer);
+                bounceTimers.push(timer);
             }
         });
     }
     if (arrow && arrow.animate) {
         const angle = Number(round.ballAngle ?? (serverTraj?.keyframes?.[0]?.angle ?? 0));
-        const spinDirection = Math.sin((angle * Math.PI) / 180) >= 0 ? 1 : -1;
-        const spinTravel = 6480 * spinDirection;
-        const spinEndRotate = angle + spinTravel;
-        const sp = { left: `${spawnX}%`, top: `${spawnY}%` };
-        arrow.animate(
-            [
-                { ...sp, opacity: 0, transform: arenaArrowTransform(angle),                        offset: 0 },
-                { ...sp, opacity: 1, transform: arenaArrowTransform(angle + spinTravel * 0.56),    offset: spinOffset * 0.22 },
-                { ...sp, opacity: 1, transform: arenaArrowTransform(angle + spinTravel * 0.82),    offset: spinOffset * 0.5 },
-                { ...sp, opacity: 1, transform: arenaArrowTransform(angle + spinTravel * 0.96),    offset: spinOffset * 0.76 },
-                { ...sp, opacity: 1, transform: arenaArrowTransform(spinEndRotate),                offset: spinOffset },
-                { ...sp, opacity: 1, transform: arenaArrowTransform(spinEndRotate),                offset: Math.max(spinOffset, launchOffset - 0.025) },
-                { ...sp, opacity: 0, transform: arenaArrowTransform(spinEndRotate),                offset: launchOffset },
-                { ...sp, opacity: 0, transform: arenaArrowTransform(spinEndRotate),                offset: 1 }
-            ],
-            { duration: durationMs, easing: "linear", fill: "both" }
-        );
+        const spinDir = Math.sin((angle * Math.PI) / 180) >= 0 ? 1 : -1;
+        const spinTravel = 6480 * spinDir;
+        const endAngle = angle + spinTravel;
+        const arrowFrame = (offset, rotation = endAngle, opacity = 1) => ({
+            ...spawn, opacity, transform: arrowPose(rotation), offset
+        });
+        arrow.animate([
+            arrowFrame(0, angle, 0),
+            arrowFrame(spinOffset * 0.22, angle + spinTravel * 0.56),
+            arrowFrame(spinOffset * 0.5, angle + spinTravel * 0.82),
+            arrowFrame(spinOffset * 0.76, angle + spinTravel * 0.96),
+            arrowFrame(spinOffset),
+            arrowFrame(Math.max(spinOffset, launchOffset - 0.025)),
+            arrowFrame(launchOffset, endAngle, 0),
+            arrowFrame(1, endAngle, 0)
+        ], timing);
     }
-    const followStartOffset = Math.max(0, 1 - ARENA_CAMERA_FOLLOW_MS / durationMs);
-    const fullZoomOffset = Math.max(followStartOffset, 1 - ARENA_CAMERA_FULL_ZOOM_BEFORE_END_MS / durationMs);
+    const followAt = Math.max(0, 1 - FOLLOW_MS / durationMs);
+    const zoomAt = Math.max(followAt, 1 - AEMS / durationMs);
     const fullZoomScale = 2.4;
     const cameraFrames = frames.map((frame) => {
         const offset = Number(frame.offset || 0);
         let zoomProgress = 0;
-        if (offset >= followStartOffset) {
-            zoomProgress = Math.min(1, (offset - followStartOffset) / (fullZoomOffset - followStartOffset || 1));
+        if (offset >= followAt) {
+            zoomProgress = Math.min(1, (offset - followAt) / (zoomAt - followAt || 1));
         }
         const smoothP = zoomProgress * zoomProgress * (3 - 2 * zoomProgress);
         const scale = 1 + (fullZoomScale - 1) * smoothP;
@@ -537,35 +477,31 @@ async function animateArenaBall(round, customStage = null, customBall = null, cu
             offset
         };
     });
-    stage.animate(cameraFrames, {
-        duration: durationMs,
-        easing: "linear",
-        fill: "both"
-    });
+    stage.animate(cameraFrames, timing);
 }
 function renderArenaRound(round, playing) {
     if (playing) renderPlayingCounts(playing);
-    gameEl("games-online").textContent = (round.onlineCount || 1) + " онлайн";
+    byId("games-online").textContent = (round.onlineCount || 1) + " онлайн";
     if (state.tab !== "arena") return;
     const prevStatus = state.activeRound?.status;
     const prevId = state.activeRound?.id;
     state.activeRound = round;
     if (round.roundHash) {
         state.currentRoundHash = round.roundHash;
-        const curHashEl = document.getElementById("fair-cur-hash");
+        const curHashEl = byId("fair-cur-hash");
         if (curHashEl && (curHashEl.value === "Генерация..." || curHashEl.value !== round.roundHash)) {
             curHashEl.value = round.roundHash;
         }
-        const curRoundEl = document.getElementById("fair-cur-round-id");
+        const curRoundEl = byId("fair-cur-round-id");
         if (curRoundEl) curRoundEl.textContent = round.id;
     }
-    const roundIdEl = document.getElementById("arena-round-id");
+    const roundIdEl = byId("arena-round-id");
     if (roundIdEl) roundIdEl.textContent = round.id;
-    const bankEl = document.getElementById("arena-total-bank");
+    const bankEl = byId("arena-total-bank");
     if (bankEl) bankEl.textContent = formatNumber(round.totalBank);
-    const onlineEl = document.getElementById("arena-online-count");
+    const onlineEl = byId("arena-online-count");
     if (onlineEl) onlineEl.textContent = `${round.onlineCount || 1} онлайн`;
-    const statusPill = document.getElementById("arena-status-pill");
+    const statusPill = byId("arena-status-pill");
     if (statusPill) {
         statusPill.className = `arena-status-pill ${round.status}`;
         if (round.status === "waiting") statusPill.textContent = "Ожидание";
@@ -573,8 +509,8 @@ function renderArenaRound(round, playing) {
         else if (round.status === "live") statusPill.textContent = "Раунд идёт";
         else if (round.status === "finished") statusPill.textContent = "Победа!";
     }
-    const phaseLabel = document.getElementById("arena-phase-label");
-    const progressFill = document.getElementById("arena-phase-progress");
+    const phaseLabel = byId("arena-phase-label");
+    const progressFill = byId("arena-phase-progress");
     if (round.status === "waiting") {
         state.lastCountdownTick = null;
         if (phaseLabel) phaseLabel.textContent = "Ожидание ставок игроков...";
@@ -601,7 +537,7 @@ function renderArenaRound(round, playing) {
     }
     renderZones(round.zones, "arena-zones");
     renderPlayersList(round.players);
-    const msgEl = document.getElementById("arena-field-message");
+    const msgEl = byId("arena-field-message");
     if (msgEl) {
         msgEl.textContent = round.zones && round.zones.length > 0 ? "" : "Сделайте ставку первым!";
     }
@@ -609,7 +545,7 @@ function renderArenaRound(round, playing) {
         animateArenaBall(round);
     } else if (round.status === "waiting" || round.status === "launching") {
         hideArenaBall();
-        state.arenaAnimatingRoundId = "";
+        state.animId = "";
     }
     if (round.status === "finished" && prevStatus === "live") {
         triggerHaptic("success");
@@ -618,7 +554,7 @@ function renderArenaRound(round, playing) {
     }
 }
 function renderZones(zones, containerId) {
-    const container = document.getElementById(containerId);
+    const container = byId(containerId);
     if (!container) return;
     const field = container.closest(".arena-field");
     if (!zones || zones.length === 0) {
@@ -647,8 +583,8 @@ function renderZones(zones, containerId) {
     container.innerHTML = html;
 }
 function renderPlayersList(players) {
-    const list = document.getElementById("arena-players-list") || document.getElementById("arena-players");
-    const countEl = document.getElementById("arena-players-count");
+    const list = byId("arena-players-list") || byId("arena-players");
+    const countEl = byId("arena-players-count");
     if (!list) return;
     if (!players || players.length === 0) {
         list.innerHTML = `<div class="empty-placeholder">Пока нет ставок в текущем раунде</div>`;
@@ -678,7 +614,7 @@ function renderPlayersList(players) {
 }
 async function placeArenaBet() {
     triggerHaptic("heavy");
-    const input = document.getElementById("arena-mcoin-input");
+    const input = byId("arena-mcoin-input");
     const val = parseInt(input?.value || "0", 10);
     if (!val || val <= 0) {
         showToast("Введите сумму ставки!", "error");
@@ -693,7 +629,7 @@ async function placeArenaBet() {
         return;
     }
     const roundId = state.activeRound?.id || 1;
-    const btn = document.getElementById("arena-join-btn");
+    const btn = byId("arena-join-btn");
     if (btn) btn.disabled = true;
     try {
         const data = await apiRequest(`/rounds/${roundId}/join`, "POST", {
@@ -716,32 +652,32 @@ async function placeArenaBet() {
     }
 }
 function setQuickBet(amt) {
-    const input = document.getElementById("arena-mcoin-input");
+    const input = byId("arena-mcoin-input");
     if (!input) return;
     const cur = parseInt(input.value || "0", 10);
     input.value = cur + amt;
     triggerHaptic("light");
 }
 function multiplyBet(mult) {
-    const input = document.getElementById("arena-mcoin-input");
+    const input = byId("arena-mcoin-input");
     if (!input) return;
     const cur = parseInt(input.value || "0", 10) || 1000;
     input.value = Math.max(1000, Math.floor(cur * mult));
     triggerHaptic("light");
 }
 function setMaxBet() {
-    const input = document.getElementById("arena-mcoin-input");
+    const input = byId("arena-mcoin-input");
     if (!input) return;
     input.value = state.user.balance;
     triggerHaptic("light");
 }
 function openModal(id) {
-    const el = document.getElementById(id);
+    const el = byId(id);
     if (el) el.classList.add("open");
     triggerHaptic("light");
 }
 function closeModal(id) {
-    const el = document.getElementById(id);
+    const el = byId(id);
     if (el) el.classList.remove("open");
     triggerHaptic("light");
 }
@@ -755,7 +691,7 @@ function openInfoModal() {
 }
 async function openHistoryModal() {
     openModal("modal-history");
-    const container = document.getElementById("arena-history-list");
+    const container = byId("arena-history-list");
     if (!container) return;
     container.innerHTML = `<div class="empty-placeholder">Загрузка истории...</div>`;
     try {
@@ -790,8 +726,8 @@ async function openHistoryModal() {
 }
 async function openReplayModal(roundId) {
     openModal("modal-replay");
-    const roundTitle = document.getElementById("replay-round-id");
-    const banner = document.getElementById("replay-winner-banner");
+    const roundTitle = byId("replay-round-id");
+    const banner = byId("replay-winner-banner");
     if (roundTitle) roundTitle.textContent = roundId;
     if (banner) banner.textContent = "Загрузка данных раунда...";
     try {
@@ -803,9 +739,9 @@ async function openReplayModal(roundId) {
             banner.textContent = `🏆 Победитель: ${w.name || 'Игрок'} (${w.share || 0}% шанс) · Банк: ${formatNumber(data.round.totalBank)} m¢`;
         }
         renderZones(data.round.zones, "replay-zones");
-        const stage = document.getElementById("replay-stage");
-        const ball = document.getElementById("replay-ball");
-        const arrow = document.getElementById("replay-ball-arrow");
+        const stage = byId("replay-stage");
+        const ball = byId("replay-ball");
+        const arrow = byId("replay-ball-arrow");
         animateArenaBall(data.round, stage, ball, arrow, true);
     } catch (err) {
         if (banner) banner.textContent = "Ошибка загрузки повтора";
@@ -813,13 +749,13 @@ async function openReplayModal(roundId) {
 }
 function restartReplayAnimation() {
     if (!state.replayRound) return;
-    const stage = document.getElementById("replay-stage");
-    const ball = document.getElementById("replay-ball");
-    const arrow = document.getElementById("replay-ball-arrow");
+    const stage = byId("replay-stage");
+    const ball = byId("replay-ball");
+    const arrow = byId("replay-ball-arrow");
     animateArenaBall(state.replayRound, stage, ball, arrow, true);
 }
 function launchConfetti() {
-    const canvas = document.getElementById("confetti-canvas");
+    const canvas = byId("confetti-canvas");
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     canvas.width = window.innerWidth;
@@ -868,10 +804,10 @@ function launchConfetti() {
 let arenaWs = null;
 let lastPingTime = 0;
 function updatePingUI(ms) {
-    const valEl = document.getElementById("arena-ping-val");
-    const dotEl = document.getElementById("arena-ping-dot");
+    const valEl = byId("arena-ping-val");
+    const dotEl = byId("arena-ping-dot");
     if (valEl) valEl.textContent = String(ms);
-    gameEl("crash-ping-val").textContent = String(ms);
+    byId("crash-ping-val").textContent = String(ms);
     if (dotEl) {
         dotEl.classList.remove("ping-good", "ping-medium", "ping-bad");
         if (ms < 100) {
@@ -881,7 +817,7 @@ function updatePingUI(ms) {
         } else {
             dotEl.classList.add("ping-bad");
         }
-        gameEl("crash-ping-dot").className = dotEl.className;
+        byId("crash-ping-dot").className = dotEl.className;
     }
 }
 function measurePing() {
@@ -1029,18 +965,18 @@ function openFairModal() {
     openModal("modal-fair");
     const roundId = state.activeRound?.id || 1;
     const roundHash = state.activeRound?.roundHash || state.currentRoundHash || "";
-    const curRoundEl = document.getElementById("fair-cur-round-id");
-    const curHashEl = document.getElementById("fair-cur-hash");
+    const curRoundEl = byId("fair-cur-round-id");
+    const curHashEl = byId("fair-cur-hash");
     if (curRoundEl) curRoundEl.textContent = roundId;
     if (curHashEl) curHashEl.value = roundHash || "Генерация...";
-    const calcRound = document.getElementById("fair-calc-round");
+    const calcRound = byId("fair-calc-round");
     if (calcRound && !calcRound.value) calcRound.value = roundId;
     renderFairHistory();
 }
 
 async function copyFairHash() {
-    const curHashEl = document.getElementById("fair-cur-hash");
-    const btnText = document.getElementById("fair-copy-btn-text");
+    const curHashEl = byId("fair-cur-hash");
+    const btnText = byId("fair-copy-btn-text");
     const text = curHashEl?.value || "";
     if (!text || text === "Генерация...") return;
     try {
@@ -1062,8 +998,8 @@ async function copyFairHash() {
 }
 
 function fillFairCalc(roundId, seed) {
-    const rEl = document.getElementById("fair-calc-round");
-    const sEl = document.getElementById("fair-calc-seed");
+    const rEl = byId("fair-calc-round");
+    const sEl = byId("fair-calc-seed");
     if (rEl) rEl.value = roundId;
     if (sEl) sEl.value = seed;
     triggerHaptic("light");
@@ -1072,11 +1008,11 @@ function fillFairCalc(roundId, seed) {
 
 async function calculateSha256InModal() {
     triggerHaptic("light");
-    const rEl = document.getElementById("fair-calc-round");
-    const sEl = document.getElementById("fair-calc-seed");
-    const resBox = document.getElementById("fair-calc-result");
-    const hashVal = document.getElementById("fair-calc-hash-val");
-    const statusBadge = document.getElementById("fair-calc-status-badge");
+    const rEl = byId("fair-calc-round");
+    const sEl = byId("fair-calc-seed");
+    const resBox = byId("fair-calc-result");
+    const hashVal = byId("fair-calc-hash-val");
+    const statusBadge = byId("fair-calc-status-badge");
     if (!rEl || !sEl || !resBox || !hashVal || !statusBadge) return;
     
     const roundId = rEl.value.trim();
@@ -1109,7 +1045,7 @@ async function calculateSha256InModal() {
 }
 
 async function renderFairHistory() {
-    const listEl = document.getElementById("fair-history-list");
+    const listEl = byId("fair-history-list");
     if (!listEl) return;
     try {
         const data = await apiRequest("/api/arena/history");
@@ -1212,8 +1148,8 @@ function generateTaskCardHtml(task) {
 }
 
 function renderTasksList(tasks) {
-    const sponsorListEl = document.getElementById("tasks-sponsor-list");
-    const playerListEl = document.getElementById("tasks-player-list");
+    const sponsorListEl = byId("tasks-sponsor-list");
+    const playerListEl = byId("tasks-player-list");
     
     const visibleTasks = (tasks || []).filter(task => !task.is_completed && activeTasksStatus[task.id] !== "deleted");
     
@@ -1262,7 +1198,7 @@ async function executeTask(taskId, url) {
                 }
                 renderTasksList(cachedTasksList);
                 setTimeout(() => {
-                    const card = document.getElementById(`task-card-${taskId}`);
+                    const card = byId(`task-card-${taskId}`);
                     if (card) card.classList.add("task-removing");
                     setTimeout(() => {
                         activeTasksStatus[taskId] = "deleted";
@@ -1310,7 +1246,7 @@ window.restartReplayAnimation = restartReplayAnimation;
 window.loadTasks = loadTasks;
 window.executeTask = executeTask;
 function initApp() {
-    const freshUser = extractTelegramUser();
+    const freshUser = tgUser();
     if (freshUser && freshUser.id !== 100001) {
         state.user.id = freshUser.id;
         state.user.firstName = freshUser.firstName;

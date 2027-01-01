@@ -1,4 +1,4 @@
-const gameEl = id => document.getElementById(id);
+const byId = id => document.getElementById(id);
 const animationFiles = new Map();
 const animationPlayers = new Map();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -64,7 +64,7 @@ function playerImage(player, cls, style = "") {
 
 function renderPlayingCounts(playing) {
     for (const game of ["crash", "arena"]) {
-        const badge = gameEl(game + "-playing");
+        const badge = byId(game + "-playing");
         const count = playing[game];
         const single = count % 10 === 1 && count % 100 !== 11;
         const text = count ? count + (single ? " играет" : " играют") : "Никто не играет";
@@ -75,20 +75,20 @@ function renderPlayingCounts(playing) {
     }
 }
 
-gameEl("profile-settings").onclick = function () {
+byId("profile-settings").onclick = function () {
     openModal("modal-settings");
-    gameEl("modal-settings").querySelector(".modal-close-btn").focus();
+    byId("modal-settings").querySelector(".modal-close-btn").focus();
 };
 
 function setPrivacyButton(value) {
-    const button = gameEl("privacy-toggle");
+    const button = byId("privacy-toggle");
     button.disabled = false;
     button.setAttribute("aria-pressed", String(value));
     button.title = value ? "Выключить анонимность" : "Включить анонимность";
     button.setAttribute("aria-label", button.title);
 }
 
-gameEl("privacy-toggle").onclick = async function () {
+byId("privacy-toggle").onclick = async function () {
     const before = this.getAttribute("aria-pressed") === "true";
     this.disabled = true;
     privacyVersion++;
@@ -110,7 +110,7 @@ gameEl("privacy-toggle").onclick = async function () {
 
 function selectGameTab(tab) {
     const nav = ["tasks", "profile"].includes(tab) ? tab : "games";
-    const selected = gameEl("tab-" + nav);
+    const selected = byId("tab-" + nav);
     selected.classList.add("active");
     document.querySelector(".glass-tabs").style.setProperty("--slot", ["games","tasks","profile"].indexOf(nav));
     if (!reducedMotion.matches) animationPlayers.get(selected.querySelector("[data-anim]"))?.goToAndPlay(0, true);
@@ -143,9 +143,9 @@ function historyChips(items) {
 async function showCrashProof(item = crashRound) {
     if (!item) return;
     openModal("modal-crash");
-    gameEl("proof-title").textContent = "Краш · Раунд #" + item.id;
-    gameEl("proof-hash").textContent = item.hash;
-    gameEl("proof-copy").onclick = async () => {
+    byId("proof-title").textContent = "Краш · Раунд #" + item.id;
+    byId("proof-hash").textContent = item.hash;
+    byId("proof-copy").onclick = async () => {
         try {
             await navigator.clipboard.writeText(item.hash);
             showToast("Хеш скопирован", "ok");
@@ -153,14 +153,14 @@ async function showCrashProof(item = crashRound) {
             showToast("Выдели хеш для копирования", "error");
         }
     };
-    gameEl("proof-history").replaceChildren(...historyChips(crashRound.history));
+    byId("proof-history").replaceChildren(...historyChips(crashRound.history));
     const record = item.seed ? item : crashRound.history.find(h => h.id === item.id);
-    gameEl("proof-seed").textContent = record?.seed || "Откроется после взрыва";
-    const result = gameEl("proof-result");
+    byId("proof-seed").textContent = record?.seed || "Откроется после взрыва";
+    const result = byId("proof-result");
     result.textContent = "";
     if (!record) return;
     const [hash, digest] = await Promise.all([computeSha256(record.id + ":" + record.seed), computeSha256(record.seed)]);
-    if (gameEl("proof-hash").textContent !== item.hash) return;
+    if (byId("proof-hash").textContent !== item.hash) return;
     const unit = parseInt(digest.slice(0, 13), 16) / 2 ** 52;
     const point = Math.max(100, Math.round(97 / (1 - unit)));
     result.textContent = hash === item.hash && point === record.point ?
@@ -168,8 +168,8 @@ async function showCrashProof(item = crashRound) {
 }
 
 function renderCrashPlayers(players) {
-    gameEl("crash-count").textContent = players.length;
-    gameEl("crash-players").innerHTML = players.map(p => `
+    byId("crash-count").textContent = players.length;
+    byId("crash-players").innerHTML = players.map(p => `
         <div class="arena-player-card">
             <div class="arena-player-left">
                 ${playerImage(p,"arena-player-avatar")}
@@ -191,15 +191,15 @@ function paintCrash() {
     const waiting = r.phase === "waiting";
     const open = waiting && elapsed < 0 && !myCrashBet;
     const cashout = flying && myCrashBet && !myCrashBet.at;
-    const btn = gameEl("crash-action");
+    const btn = byId("crash-action");
     const multiplier = flying ? Math.floor(100 * Math.exp(Math.max(0,elapsed) * Math.log(10) / 6.6)) : r.point;
     const label = waiting ? String(Math.max(0,Math.ceil(-elapsed))) : crashMultiplier(multiplier);
-    if (gameEl("crash-number").textContent !== label) gameEl("crash-number").textContent = label;
+    if (byId("crash-number").textContent !== label) byId("crash-number").textContent = label;
     btn.disabled = crashPending || !(open || cashout);
     btn.classList.toggle("cashout", Boolean(cashout));
     const action = cashout ? "Забрать" : open ? "Поставить" : waiting ? "Принято" : myCrashBet?.at ? "Забрано" : "Ожидание";
     if (btn.textContent !== action) btn.textContent = action;
-    const info = gameEl("crash-result");
+    const info = byId("crash-result");
     info.classList.toggle("won", Boolean(myCrashBet?.at));
     const text = myCrashBet?.at ? "Забрано " + formatNumber(myCrashBet.payout) + " m¢ · " + crashMultiplier(myCrashBet.at)
         : cashout ? "К выплате " + formatNumber(Math.min(Number.MAX_SAFE_INTEGER, Math.floor(myCrashBet.bet * multiplier / 100))) + " m¢"
@@ -230,13 +230,13 @@ function receiveCrash(data) {
     lastCrashSync = performance.now();
     crashClock = lastCrashSync + (r.start - r.now) * 1000;
     if (changed) {
-        gameEl("crash-stage").className = "stage stage--" + r.phase;
-        gameEl("crash-phase").textContent = {waiting:"До старта",flying:"Ракета в полёте",crashed:"Ракета взорвалась"}[r.phase];
-        gameEl("crash-id").textContent = "Раунд #" + r.id;
-        gameEl("crash-history").replaceChildren(...historyChips(r.history));
+        byId("crash-stage").className = "stage stage--" + r.phase;
+        byId("crash-phase").textContent = {waiting:"До старта",flying:"Ракета в полёте",crashed:"Ракета взорвалась"}[r.phase];
+        byId("crash-id").textContent = "Раунд #" + r.id;
+        byId("crash-history").replaceChildren(...historyChips(r.history));
         if (r.phase === "crashed") {
             triggerHaptic("heavy");
-            if (gameEl("modal-crash").classList.contains("open") && gameEl("proof-hash").textContent === r.hash) showCrashProof(r);
+            if (byId("modal-crash").classList.contains("open") && byId("proof-hash").textContent === r.hash) showCrashProof(r);
         }
         syncGameArt();
     }
@@ -248,14 +248,14 @@ async function loadCrash() {
     try {
         receiveCrash(await apiRequest("/api/crash"));
     } catch (err) {
-        gameEl("crash-action").disabled = true;
-        gameEl("crash-phase").textContent = err.message;
+        byId("crash-action").disabled = true;
+        byId("crash-phase").textContent = err.message;
     }
 }
 
-gameEl("crash-action").onclick = async () => {
+byId("crash-action").onclick = async () => {
     if (crashPending || !crashRound) return;
-    const amount = Number(gameEl("crash-amount").value);
+    const amount = Number(byId("crash-amount").value);
     const action = crashRound.phase === "waiting" ? "bet" : "cashout";
     if (action === "bet" && (!Number.isSafeInteger(amount) || amount <= 0 || amount > state.user.balance)) {
         showToast("Проверь сумму ставки и баланс", "error");
@@ -275,9 +275,9 @@ gameEl("crash-action").onclick = async () => {
     }
 };
 
-gameEl("crash-presets").onclick = event => {
+byId("crash-presets").onclick = event => {
     if (event.target.tagName !== "BUTTON") return;
-    const field = gameEl("crash-amount");
+    const field = byId("crash-amount");
     const value = event.target.textContent;
     field.value = value === "МАКС" ? state.user.balance : value === "×2" ? Number(field.value) * 2 : Number(value);
     triggerHaptic("light");

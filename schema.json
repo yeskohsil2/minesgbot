@@ -1,0 +1,146 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Mines Mini App", "version": "1.0.0"},
+  "servers": [{"url": "/"}],
+  "security": [{"telegram": []}],
+  "paths": {
+    "/app": {
+      "get": {
+        "summary": "Игры, задания и профиль",
+        "security": [],
+        "responses": {"200": {"description": "Игры, задания и профиль"}}
+      }
+    },
+    "/api/me": {
+      "get": {
+        "summary": "Профиль, балансы и cookie сессии",
+        "responses": {"200": {"description": "Профиль, балансы и cookie сессии"}}
+      }
+    },
+    "/api/avatar/{user_id}": {
+      "get": {
+        "summary": "Аватар игрока",
+        "security": [{"session": []}],
+        "parameters": [{"$ref": "#/components/parameters/user_id"}],
+        "responses": {"200": {"description": "Аватар игрока"}}
+      }
+    },
+    "/api/anonymous": {
+      "post": {
+        "summary": "Изменить анонимность в обеих играх",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Privacy"}}}
+        },
+        "responses": {"200": {"description": "Изменить анонимность в обеих играх"}}
+      }
+    },
+    "/api/tasks": {
+      "get": {"summary": "Задания и баланс MP", "responses": {"200": {"description": "Задания и баланс MP"}}}
+    },
+    "/api/tasks/check": {
+      "post": {
+        "summary": "Проверить выполнение задания",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Task"}}}
+        },
+        "responses": {"200": {"description": "Проверить выполнение задания"}}
+      }
+    },
+    "/rounds/active": {
+      "get": {
+        "summary": "Текущий раунд Арены и число игроков обеих игр",
+        "responses": {"200": {"description": "Текущий раунд Арены и число игроков обеих игр"}}
+      }
+    },
+    "/rounds/{round_id}/join": {
+      "post": {
+        "summary": "Поставить в Арене",
+        "parameters": [{"$ref": "#/components/parameters/round_id"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArenaBet"}}}
+        },
+        "responses": {"200": {"description": "Поставить в Арене"}}
+      }
+    },
+    "/api/arena/history": {"get": {"summary": "История Арены", "responses": {"200": {"description": "История Арены"}}}},
+    "/api/arena/replay/{round_id}": {
+      "get": {
+        "summary": "Повтор раунда Арены",
+        "parameters": [{"$ref": "#/components/parameters/round_id"}],
+        "responses": {"200": {"description": "Повтор раунда Арены"}}
+      }
+    },
+    "/api/crash": {
+      "get": {
+        "summary": "Раунд Краша, ставка игрока и баланс",
+        "responses": {"200": {"description": "Раунд Краша, ставка игрока и баланс"}}
+      }
+    },
+    "/api/crash/{round_id}/bet": {
+      "post": {
+        "summary": "Поставить в Краше",
+        "parameters": [{"$ref": "#/components/parameters/round_id"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CrashBet"}}}
+        },
+        "responses": {"200": {"description": "Поставить в Краше"}}
+      }
+    },
+    "/api/crash/{round_id}/cashout": {
+      "post": {
+        "summary": "Забрать выигрыш в Краше",
+        "parameters": [{"$ref": "#/components/parameters/round_id"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Cashout"}}}
+        },
+        "responses": {"200": {"description": "Забрать выигрыш в Краше"}}
+      }
+    },
+    "/ws/arena": {
+      "get": {
+        "summary": "WebSocket для Арены и Краша",
+        "security": [{"session": []}],
+        "responses": {"101": {"description": "WebSocket для Арены и Краша"}}
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "telegram": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Telegram-Init-Data",
+        "description": "Telegram WebApp.initData в формате encodeURIComponent"
+      },
+      "session": {"type": "apiKey", "in": "cookie", "name": "arena_session"}
+    },
+    "parameters": {
+      "round_id": {"name": "round_id", "in": "path", "required": true, "schema": {"type": "integer"}},
+      "user_id": {"name": "user_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+    },
+    "schemas": {
+      "Cashout": {"type": "object", "example": {}},
+      "Privacy": {"type": "object", "required": ["anonymous"], "properties": {"anonymous": {"type": "boolean"}}},
+      "Task": {
+        "type": "object",
+        "required": ["task_id"],
+        "properties": {"task_id": {"type": "string", "example": "p2p_1"}}
+      },
+      "ArenaBet": {
+        "type": "object",
+        "required": ["amount"],
+        "properties": {"amount": {"type": "integer", "minimum": 1000, "maximum": 9007199254740991}}
+      },
+      "CrashBet": {
+        "type": "object",
+        "required": ["amount"],
+        "properties": {"amount": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}}
+      }
+    }
+  }
+}

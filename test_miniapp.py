@@ -63,6 +63,19 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/api/me", headers=headers(21))
         self.assertEqual((await response.json())["user"]["first_name"], "Иван & Co")
 
+    async def test_schema(self):
+        response = await self.client.get("/schema.json", headers={"User-Agent": "curl/8.0"})
+        schema = await response.json()
+        self.assertEqual(schema["servers"], [{"url": "https://example.org:8443"}])
+        self.assertNotIn(main.BOT_TOKEN, json.dumps(schema))
+        for path, methods in schema["paths"].items():
+            url = path.format(round_id=1, user_id=1)
+            for method, operation in methods.items():
+                if "security" in operation and not operation["security"]:
+                    continue
+                res = await self.client.request(method, url)
+                self.assertEqual(res.status, 401, url)
+
     async def test_bot_buttons(self):
         user = {"id": 815, "is_bot": False, "first_name": "Иван", "language_code": "ru"}
         with patch.object(main.bot.session, "make_request", return_value=True) as api:

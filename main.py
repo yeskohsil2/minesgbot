@@ -22159,6 +22159,13 @@ def register_miniapp(app, endpoint):
     app[CRASH] = CrashGame()
     register_game_assets(app)
     app[ARENA].origin = endpoint._replace(path="").geturl()
+    schema = json.loads((Path(BASE_DIR) / "schema.json").read_text(encoding="utf-8"))
+    schema["servers"] = [{"url": app[ARENA].origin}]
+
+    async def api_schema(request):
+        return web.json_response(schema)
+
+    app.router.add_get("/schema.json", api_schema)
     app.cleanup_ctx.append(arena_lifecycle)
     app.on_shutdown.append(close_arena_sockets)
     app.middlewares.append(miniapp_auth)
