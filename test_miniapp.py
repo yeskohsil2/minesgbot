@@ -24,7 +24,7 @@ def signed_data(uid, age=0):
         "auth_date": str(int(time.time()) - age),
         "user": json.dumps({"id": uid, "first_name": "Иван & Co", "username": f"user{uid}"}, ensure_ascii=False),
     }
-    key = hmac.digest(b"WebAppData", main.BOT_TOKEN.encode(), "sha256")
+    key = hmac.digest(b"WebAppData", main.BTOK.encode(), "sha256")
     text = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
     fields["hash"] = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
     return urlencode(fields)
@@ -40,19 +40,19 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.db.close)
         self.enterContext(patch.object(main, "conn", self.db))
         self.enterContext(patch.object(main, "cursor", self.db.cursor()))
-        self.enterContext(patch.dict(main._identity_cache, clear=True))
-        self.enterContext(patch.dict(main._known_names, clear=True))
-        self.enterContext(patch.dict(main._known_usernames, clear=True))
+        self.enterContext(patch.dict(main._id_cache, clear=True))
+        self.enterContext(patch.dict(main._names, clear=True))
+        self.enterContext(patch.dict(main._unames, clear=True))
         app = web.Application()
-        main.register_miniapp(app, urlsplit("https://example.org:8443/webhook"))
+        main.reg_app(app, urlsplit("https://example.org:8443/webhook"))
         self.arena = app[main.ARENA]
         self.client = TestClient(TestServer(app))
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
 
     async def test_assets_and_authentication(self):
-        self.assertEqual(main.miniapp_button().web_app.url, "https://example.org:8443/app")
-        self.assertEqual(main.miniapp_button(True).web_app.url, "https://example.org:8443/app?view=tasks")
+        self.assertEqual(main.app_btn().web_app.url, "https://example.org:8443/app")
+        self.assertEqual(main.app_btn(True).web_app.url, "https://example.org:8443/app?view=tasks")
         html = await (await self.client.get("/app")).text()
         filename = re.search(r'/indexapp_[0-9a-f]+\.js', html)[0]
         bundle = await (await self.client.get(filename, headers={"User-Agent": "curl/8.0"})).read()
@@ -66,13 +66,13 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.get(path)).status, 404, path)
         with TemporaryDirectory() as tmp:
             output = Path(tmp) / "restored"
-            main.deobfuscate_js(bundle, output)
-            for name in main.JS_FILES:
-                self.assertEqual((output / name).read_bytes(), (main.JS_ROOT / name).read_bytes())
+            main.deob_js(bundle, output)
+            for name in main.JSF:
+                self.assertEqual((output / name).read_bytes(), (main.JSR / name).read_bytes())
             with self.assertRaises(FileExistsError):
-                main.deobfuscate_js(bundle, output)
+                main.deob_js(bundle, output)
             with self.assertRaises(ValueError):
-                main.deobfuscate_js(bundle + b"x", output)
+                main.deob_js(bundle + b"x", output)
         for ip, status in (("151.106.6.50", 200), ("78.154.103.27", 403)):
             response = await self.client.get("/indexapp_mines.js", headers={"CF-Connecting-IP": ip})
             self.assertEqual(response.status, status)
@@ -90,7 +90,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.content_type, content_type)
             self.assertIn("max-age=86400", response.headers["Cache-Control"])
-            self.assertEqual(await response.read(), (main.JS_ROOT / "public" / name).read_bytes())
+            self.assertEqual(await response.read(), (main.JSR / "public" / name).read_bytes())
 
     async def test_page_metadata(self):
         page = await self.client.get("/app", headers={"User-Agent": "curl/8.0"})
@@ -105,7 +105,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(meta["@context"], "https://schema.org")
         self.assertEqual(meta["@type"], "Organization")
         self.assertEqual(meta["url"], "https://example.org:8443/app")
-        self.assertEqual(meta["sameAs"], ["https://t.me/" + main.BOT_USERNAME.lstrip("@")])
+        self.assertEqual(meta["sameAs"], ["https://t.me/" + main.BNAME.lstrip("@")])
         self.assertEqual(meta["logo"], "https://example.org:8443/static/logo.svg")
         logo = await self.client.get(urlsplit(meta["logo"]).path)
         self.assertEqual(logo.content_type, "image/svg+xml")
@@ -114,7 +114,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/schema.json", headers={"User-Agent": "curl/8.0"})
         schema = await response.json()
         self.assertEqual(schema["servers"], [{"url": "https://example.org:8443"}])
-        self.assertNotIn(main.BOT_TOKEN, json.dumps(schema))
+        self.assertNotIn(main.BTOK, json.dumps(schema))
         for path, methods in schema["paths"].items():
             url = path.format(round_id=1, user_id=1)
             for method, operation in methods.items():
@@ -153,12 +153,12 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.client.get(path)).status, 404)
         with TemporaryDirectory() as tmp:
             output = Path(tmp) / "restored"
-            main.deobfuscate_js(bundle, output)
-            for name in main.MINE_FILES:
-                self.assertEqual((output / name).read_bytes(), (main.JS_ROOT / name).read_bytes())
+            main.deob_js(bundle, output)
+            for name in main.MJF:
+                self.assertEqual((output / name).read_bytes(), (main.JSR / name).read_bytes())
 
     async def test_pick_settlement(self):
-        self.enterContext(patch.object(main, "schedule_game_referrals"))
+        self.enterContext(patch.object(main, "ref_game"))
         uid = 1101
         game = self.client.server.app[main.PICK]
         auth = headers(uid)
@@ -184,11 +184,11 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await again.json())["last"], result["last"])
         res = await self.client.post("/api/pick/play", headers=auth, json=dict(body, id=2))
         self.assertEqual(res.status, 409)
-        self.assertEqual(main.get_user_stats(uid)["pick"], 1)
+        self.assertEqual(main.user_stat(uid)["pick"], 1)
         self.assertEqual(main.get_user(uid)["balance"], 1004)
 
     async def test_pick_pity(self):
-        self.enterContext(patch.object(main, "schedule_game_referrals"))
+        self.enterContext(patch.object(main, "ref_game"))
         game = self.client.server.app[main.PICK]
         uid = 1102
         with self.db:
@@ -213,7 +213,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(game.state(uid)["id"], 10)
 
     async def test_crash_settlement(self):
-        self.enterContext(patch.object(main, "schedule_game_referrals"))
+        self.enterContext(patch.object(main, "ref_game"))
         game = self.client.server.app[main.CRASH]
         with patch.object(main.secrets, "token_hex", return_value="212"):
             game.begin(time.time())
@@ -226,7 +226,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
         other = await (await self.client.get("/api/crash", headers=headers(83))).json()
         self.assertIsNone(other["mine"])
-        self.assertEqual(main.round_update(self.client.server.app)["playing"], {"crash": 2, "arena": 0, "pick": 0})
+        self.assertEqual(main.rnd_upd(self.client.server.app)["playing"], {"crash": 2, "arena": 0, "pick": 0})
         public = other["crash"]
         self.assertIsNone(public["point"])
         self.assertNotIn("seed", public)
@@ -241,18 +241,18 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         res = await self.client.post("/api/crash/1/cashout", headers=headers(81), json={})
         win = (await res.json())["mine"]["payout"]
         self.assertGreater(win, 100)
-        self.assertEqual(main.round_update(self.client.server.app)["playing"]["crash"], 1)
+        self.assertEqual(main.rnd_upd(self.client.server.app)["playing"]["crash"], 1)
         res = await self.client.post("/api/crash/1/cashout", headers=headers(81), json={})
         self.assertEqual(res.status, 409)
         game.round["end"] = time.time()
         res = await self.client.post("/api/crash/1/cashout", headers=headers(82), json={})
         self.assertEqual(res.status, 409)
-        self.assertEqual(main.round_update(self.client.server.app)["playing"]["crash"], 0)
+        self.assertEqual(main.rnd_upd(self.client.server.app)["playing"]["crash"], 0)
         restored = main.CrashGame()
         restored.advance(time.time())
         item = restored.history[0]
         self.assertEqual(hashlib.sha256(f'1:{item["seed"]}'.encode()).hexdigest(), public["hash"])
-        self.assertEqual(item["point"], main.crash_hundredths(item["seed"]))
+        self.assertEqual(item["point"], main.crash_x(item["seed"]))
         for uid, balance in ((81, 900 + win), (82, 900)):
             row = self.db.execute("SELECT balance, games FROM users WHERE user_id=?", (uid,)).fetchone()
             self.assertEqual(tuple(row), (balance, 1))
@@ -308,7 +308,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main.bot, "get_chat", return_value=SimpleNamespace(id=-10052)),
             patch.object(main.bot, "get_chat_member", return_value=SimpleNamespace(status="administrator")),
         ):
-            await main.finalize_p2p_promotion_creation(
+            await main.fin_ppc(
                 message, 51, "Аня", {"price": 3, "subs": 1}, -10052, "Канал", "promo_test",
             )
         self.assertEqual(main.get_user(51)["mp_balance"], 6)
@@ -323,9 +323,9 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.01)
             return True
 
-        with patch.object(main, "check_user_subscribed", return_value=False):
+        with patch.object(main, "sub_check", return_value=False):
             self.assertEqual((await claim(52)).status, 400)
-        with patch.object(main, "check_user_subscribed", subscribed), patch.object(main.bot, "send_message") as notify:
+        with patch.object(main, "sub_check", subscribed), patch.object(main.bot, "send_message") as notify:
             self.assertEqual((await claim(51)).status, 409)
             result = await asyncio.gather(claim(52), claim(53))
             self.assertEqual(sorted(res.status for res in result), [200, 409])

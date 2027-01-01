@@ -60,24 +60,24 @@ class VerificationTests(unittest.IsolatedAsyncioTestCase):
         buttons = keyboard[0] + keyboard[1]
         self.assertTrue(all(button.style == "primary" for button in buttons))
         row = self.row()
-        self.assertEqual(buttons[row["correct"]].text, main.JOIN_QUESTIONS[row["question"]][1])
+        self.assertEqual(buttons[row["correct"]].text, main.JOIN_Q[row["question"]][1])
         callback = self.callback()
-        await main.answer_verification(callback)
+        await main.verify_cb(callback)
         self.assertTrue(self.restrict.await_args.kwargs["permissions"].can_send_messages)
         self.assertIsNone(self.row())
-        await main.answer_verification(callback)
+        await main.verify_cb(callback)
         self.assertEqual(self.restrict.await_count, 2)
 
     async def test_wrong_answer_and_timeout(self):
         await self.join()
         row = self.row()
         old = self.callback()
-        await main.answer_verification(self.callback(1))
+        await main.verify_cb(self.callback(1))
         self.assertEqual(self.row()["deadline"], row["deadline"])
         self.assertNotEqual(self.row()["question"], row["question"])
-        await main.answer_verification(old)
+        await main.verify_cb(old)
         with patch.object(main.time, "time", return_value=row["deadline"]):
-            await main.answer_verification(self.callback())
+            await main.verify_cb(self.callback())
         self.restrict.assert_awaited_once()
         self.assertIsNone(self.row())
 
@@ -108,9 +108,9 @@ class VerificationTests(unittest.IsolatedAsyncioTestCase):
         await self.join()
         callback = self.callback()
         callback.from_user = SimpleNamespace(id=52)
-        await main.answer_verification(callback)
+        await main.verify_cb(callback)
         self.member.until_date = datetime.now(timezone.utc)
-        await main.answer_verification(self.callback())
+        await main.verify_cb(self.callback())
         self.restrict.assert_awaited_once()
 
     async def test_recover_only_undelivered_question(self):
@@ -119,11 +119,11 @@ class VerificationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertLogs(level="ERROR"):
                 await self.join()
         self.restrict.assert_awaited_once()
-        await main.recover_verification(self.message)
+        await main.verify_fix(self.message)
         deadline = self.row()["deadline"]
         self.assertIsNotNone(deadline)
         with patch.object(main.time, "time", return_value=deadline + 1):
-            await main.recover_verification(self.message)
+            await main.verify_fix(self.message)
         self.assertEqual(self.send.await_count, 3)
         self.assertEqual(self.row()["deadline"], deadline)
 

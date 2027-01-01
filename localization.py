@@ -3,17 +3,17 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache,wraps
 import re
-LANGUAGES='ru','en','uk','kk'
-_LANGUAGE_ALIASES={'ru':'ru','en':'en','uk':'uk','ua':'uk','kk':'kk','kz':'kk'}
+LANG='ru','en','uk','kk'
+_LAAL={'ru':'ru','en':'en','uk':'uk','ua':'uk','kk':'kk','kz':'kk'}
 _USER=ContextVar('locale_user',default=None)
-_LANGUAGE=ContextVar('locale_language',default=None)
-_language_getter=None
-_language_ensurer=None
-_CYRILLIC=re.compile('[А-Яа-яЁё]')
+_LA=ContextVar('locale_language',default=None)
+_lan_get=None
+_lan_ens=None
+_CY=re.compile('[А-Яа-яЁё]')
 _PARTS=re.compile('(<[^>]*>|\\n)')
 _EDGE=re.compile('[A-Za-zА-Яа-яЁё0-9{}]')
 _FIELD=re.compile('(?<!\\{)\\{(\\d+)\\}(?!\\})')
-INTERFACE={'ru':{'settings_title':'⚙️ <b>Настройки</b>','settings_language':'🌐 Язык','settings_demo':'🎮 Demo','settings_demo_on':'включен ✅','settings_demo_off':'выключен ❌','settings_demo_balance':'Виртуальный demo-баланс','settings_nickname':'✏️ Никнейм','settings_nickname_empty':'не задан','settings_hide_top':'Скрывать username в топе','settings_hide_yes':'да ✅','settings_hide_no':'нет ❌','settings_change_name':'Изменить никнейм','settings_clear_name':'Сбросить никнейм','settings_back':'Назад','settings_private_only':'Настройки доступны только в личных сообщениях с ботом.',
+UI={'ru':{'settings_title':'⚙️ <b>Настройки</b>','settings_language':'🌐 Язык','settings_demo':'🎮 Demo','settings_demo_on':'включен ✅','settings_demo_off':'выключен ❌','settings_demo_balance':'Виртуальный demo-баланс','settings_nickname':'✏️ Никнейм','settings_nickname_empty':'не задан','settings_hide_top':'Скрывать username в топе','settings_hide_yes':'да ✅','settings_hide_no':'нет ❌','settings_change_name':'Изменить никнейм','settings_clear_name':'Сбросить никнейм','settings_back':'Назад','settings_private_only':'Настройки доступны только в личных сообщениях с ботом.',
 'settings_name_prompt':'Отправьте новый никнейм одним сообщением. Для сброса отправьте <code>сброс</code>.','settings_name_saved':'Никнейм сохранён.','settings_name_cleared':'Никнейм сброшен.','settings_name_invalid':'Никнейм должен быть длиной от 2 до 32 символов.','settings_saved':'Настройки сохранены.','settings_language_saved':'Язык изменён.','demo_title':'<b>🎮 Demo-режим игр</b>','demo_status':'Статус: <b>{status}</b>','demo_on':'включен ✅','demo_off':'выключен ❌','demo_enable':'Включить demo ✅','demo_disable':'Выключить demo ❌','demo_balance':'Виртуальный баланс: <b>{balance} m¢</b>',
 'demo_description':'Demo использует отдельный виртуальный баланс. Ставки и выигрыши не меняют настоящий баланс и не попадают в историю, статистику, top или records. Все поддерживаемые игры проходят по выигрышной ветке.','demo_only_private':'Demo можно настроить в личных сообщениях через /настройки или /settings.','main_text':'<b>Привет! 👋 Ты в Мины Бот — место, где время летит незаметно!</b>\n\n🎮 Много бесплатных игр без скачивания, прямо в Telegram.\n\nСоревнуйся с друзьями и прокачивай свои каналы и чаты. 🏆','main_play':'Играть','main_checks':'🧾 Чеки',
 'main_add_chat':'Добавить бота в чат','main_settings':'⚙️ Настройки','catalog_title':'КАТАЛОГ ИГР','catalog_hint':'ℹ️ В этом разделе вы можете ознакомиться со всеми играми, их описанием и инструкцией по запуску.','catalog_fast':'Быстрые','catalog_modes':'Режимы','top_world':'МИРОВОЙ ТОП ПО MCOIN','top_chat':'ТОП ИГРОКОВ ЧАТА ПО MCOIN','top_empty':'Нет данных для топа!','balance_title':'Баланс','balance_games':'Сыграно игр','balance_lost':'Проиграно mCoin','balance_error':'Ошибка получения данных!','catalog_fast_title':'БЫСТРЫЕ ИГРЫ','catalog_fast_hint':'ℹ️ Выберите быструю игру из списка ниже:',
@@ -316,99 +316,99 @@ CATALOG={'с новым годом':{'en':'Happy New Year','uk':'з Новим �
 'kk':'{0} MPOINT сатып алғың келеді'},'хочешь продать {0} MPOINT':{'en':'want to sell {0} MPOINT','uk':'хочеш продати {0} MPOINT','kk':'{0} MPOINT сатқың келеді'},'храм &lt;username/id&gt':{'en':'temple &lt;username/id&gt','uk':'temple &lt;username/id&gt','kk':'temple &lt;username/id&gt'},'чат':{'en':'chat','uk':'чат','kk':'чат'},'чек по 100 000 mCoin для 5 человек':{'en':'cheque for 100 000 mCoin each for 5 people','uk':'чек по 100 000 mCoin для 5 осіб','kk':'5 адамға әрқайсысына 100 000 mCoin чек'},'что ты хочешь рекламировать':{'en':'what would you like to promote',
 'uk':'що ти хочеш рекламувати','kk':'нені жарнамалағың келеді'},'чёрный':{'en':'black','uk':'чорний','kk':'қара'}}
 class UserSettings(dict):
-	def __init__(self,user_id=0,language='ru',bot_nickname=None,hide_top_username=False,demo_balance=None):language=language if language in LANGUAGES else'ru';super().__init__(user_id=int(user_id),language=language,bot_nickname=bot_nickname,hide_top_username=bool(hide_top_username),demo_balance=int(demo_balance)if demo_balance is not None else None)
+	def __init__(self,user_id=0,language='ru',bot_nickname=None,hide_top_username=False,demo_balance=None):language=language if language in LANG else'ru';super().__init__(user_id=int(user_id),language=language,bot_nickname=bot_nickname,hide_top_username=bool(hide_top_username),demo_balance=int(demo_balance)if demo_balance is not None else None)
 	def __getattr__(self,name):
 		try:return self[name]
-		except KeyError as error:raise AttributeError(name)from error
+		except KeyError as err:raise AttributeError(name)from err
 	def __setattr__(self,name,value):
-		if name=='language':value=value if value in LANGUAGES else'ru'
+		if name=='language':value=value if value in LANG else'ru'
 		elif name=='user_id':value=int(value)
 		elif name=='hide_top_username':value=bool(value)
 		elif name=='demo_balance'and value is not None:value=int(value)
 		self[name]=value
 	def copy(self):return UserSettings(**self)
 	def to_dict(self):return dict(self)
-def telegram_language(language_code=None,default='en'):
+def tg_lang(language_code=None,default='en'):
 	if language_code is not None and not isinstance(language_code,str):
-		actor=getattr(language_code,'from_user',None);language_code=getattr(language_code,'language_code',None)
-		if language_code is None and actor is not None:language_code=getattr(actor,'language_code',None)
+		ac=getattr(language_code,'from_user',None);language_code=getattr(language_code,'language_code',None)
+		if language_code is None and ac is not None:language_code=getattr(ac,'language_code',None)
 	if not isinstance(language_code,str):return default
-	normalized=language_code.strip().lower().replace('_','-')
-	if not normalized:return default
-	primary=normalized.split('-',1)[0];return _LANGUAGE_ALIASES.get(primary,'en')
-def configure(language_getter,language_ensurer=None):global _language_getter,_language_ensurer;_language_getter=language_getter;_language_ensurer=language_ensurer
-def current_language(user_id=None):
-	if user_id is None and _LANGUAGE.get()is not None:return _LANGUAGE.get()
+	no=language_code.strip().lower().replace('_','-')
+	if not no:return default
+	pr=no.split('-',1)[0];return _LAAL.get(pr,'en')
+def configure(language_getter,language_ensurer=None):global _lan_get,_lan_ens;_lan_get=language_getter;_lan_ens=language_ensurer
+def cur_lang(user_id=None):
+	if user_id is None and _LA.get()is not None:return _LA.get()
 	uid=user_id if user_id is not None else _USER.get()
-	if uid is None or _language_getter is None:return'ru'
-	language=_language_getter(int(uid));return language if language in LANGUAGES else'ru'
+	if uid is None or _lan_get is None:return'ru'
+	lng=_lan_get(int(uid));return lng if lng in LANG else'ru'
 @contextmanager
-def language_context(language):
-	if language not in LANGUAGES:raise ValueError('Unsupported language')
-	token=_LANGUAGE.set(language)
+def lang_ctx(language):
+	if language not in LANG:raise ValueError('Unsupported language')
+	to=_LA.set(language)
 	try:yield
-	finally:_LANGUAGE.reset(token)
-def localized(function):
-	parameters=tuple(inspect.signature(function).parameters);user_parameter=next((name for name in parameters if name in('user_id','admin_id','owner_id','buyer_id','seller_id')),None);user_index=parameters.index(user_parameter)if user_parameter else None;actor_parameters=tuple((name,parameters.index(name))for name in('callback','message','event','message_or_callback','target','message_obj')if name in parameters)
+	finally:_LA.reset(to)
+def loc(function):
+	pa=tuple(inspect.signature(function).parameters);up=next((nm for nm in pa if nm in('user_id','admin_id','owner_id','buyer_id','seller_id')),None);ui=pa.index(up)if up else None;ap=tuple((nm,pa.index(nm))for nm in('callback','message','event','message_or_callback','target','message_obj')if nm in pa)
 	def enter(args,kwargs):
-		uid=kwargs.get(user_parameter)if user_parameter else None
-		if uid is None and user_index is not None and user_index<len(args):uid=args[user_index]
-		actor_obj=None
-		for(name,index)in actor_parameters:
-			event=kwargs.get(name,args[index]if index<len(args)else None);actor=getattr(event,'from_user',None)
-			if actor is not None and getattr(actor,'is_bot',False)is not True:
-				actor_obj=actor
-				if uid is None:uid=getattr(actor,'id',None)
+		uid=kwargs.get(up)if up else None
+		if uid is None and ui is not None and ui<len(args):uid=args[ui]
+		ao=None
+		for(nm,i)in ap:
+			ev=kwargs.get(nm,args[i]if i<len(args)else None);ac=getattr(ev,'from_user',None)
+			if ac is not None and getattr(ac,'is_bot',False)is not True:
+				ao=ac
+				if uid is None:uid=getattr(ac,'id',None)
 				break
-		if actor_obj is not None and _language_ensurer is not None:_language_ensurer(actor_obj)
+		if ao is not None and _lan_ens is not None:_lan_ens(ao)
 		return _USER.set(int(uid))if uid is not None else None
 	if inspect.iscoroutinefunction(inspect.unwrap(function)):
 		@wraps(function)
 		async def asynchronous(*args,**kwargs):
-			token=enter(args,kwargs)
+			to=enter(args,kwargs)
 			try:return await function(*args,**kwargs)
 			finally:
-				if token is not None:_USER.reset(token)
+				if to is not None:_USER.reset(to)
 		return asynchronous
 	@wraps(function)
 	def synchronous(*args,**kwargs):
-		token=enter(args,kwargs)
+		to=enter(args,kwargs)
 		try:return function(*args,**kwargs)
 		finally:
-			if token is not None:_USER.reset(token)
+			if to is not None:_USER.reset(to)
 	return synchronous
-def fragment_key(fragment):
-	if not _CYRILLIC.search(fragment):return None
-	positions=list(_EDGE.finditer(fragment))
-	if not positions:return None
-	start,end=positions[0].start(),positions[-1].end();indices=[]
+def fra_key(fragment):
+	if not _CY.search(fragment):return None
+	po=list(_EDGE.finditer(fragment))
+	if not po:return None
+	st,end=po[0].start(),po[-1].end();in2=[]
 	def normalize(match):
-		index=match.group(1)
-		if index not in indices:indices.append(index)
-		return'{'+str(indices.index(index))+'}'
-	key=_FIELD.sub(normalize,fragment[start:end]);return start,end,key,indices
-def template_keys(template):
-	for part in _PARTS.split(template):
-		if part.startswith('<')or part=='\n':continue
-		key=fragment_key(part)
+		i=match.group(1)
+		if i not in in2:in2.append(i)
+		return'{'+str(in2.index(i))+'}'
+	key=_FIELD.sub(normalize,fragment[st:end]);return st,end,key,in2
+def tem_key(template):
+	for pa in _PARTS.split(template):
+		if pa.startswith('<')or pa=='\n':continue
+		key=fra_key(pa)
 		if key is not None:yield key[2]
 @lru_cache(maxsize=8192)
-def translate_template(template,language):
+def tr_tpl(template,language):
 	if language=='ru':return template
-	parts=_PARTS.split(template)
-	for(index,part)in enumerate(parts):
-		if part.startswith('<')or part=='\n':continue
-		item=fragment_key(part)
-		if item is None:continue
-		start,end,key,indices=item;translated=CATALOG.get(key,{}).get(language)
-		if translated is None:continue
-		translated=_FIELD.sub(lambda match:'{'+indices[int(match.group(1))]+'}',translated);suffix=part[end:]
-		if key.endswith('(-а')and suffix.startswith(')')and translated.count('(')==translated.count(')'):suffix=suffix[1:]
-		parts[index]=part[:start]+translated+suffix
-	return''.join(parts)
-def text(source,*,user_id=None):return translate_template(source,current_language(user_id))
-def formatted(source,values,*,user_id=None):return translate_template(source,current_language(user_id)).format(*values)
-def format_value(value,spec='',conversion=-1):
+	pa=_PARTS.split(template)
+	for(i,pa2)in enumerate(pa):
+		if pa2.startswith('<')or pa2=='\n':continue
+		it=fra_key(pa2)
+		if it is None:continue
+		st,end,key,in2=it;tr=CATALOG.get(key,{}).get(language)
+		if tr is None:continue
+		tr=_FIELD.sub(lambda match:'{'+in2[int(match.group(1))]+'}',tr);su=pa2[end:]
+		if key.endswith('(-а')and su.startswith(')')and tr.count('(')==tr.count(')'):su=su[1:]
+		pa[i]=pa2[:st]+tr+su
+	return''.join(pa)
+def text(source,*,user_id=None):return tr_tpl(source,cur_lang(user_id))
+def formatted(source,values,*,user_id=None):return tr_tpl(source,cur_lang(user_id)).format(*values)
+def for_val(value,spec='',conversion=-1):
 	if conversion==114:value=repr(value)
 	elif conversion==115:value=str(value)
 	elif conversion==97:value=ascii(value)
@@ -416,37 +416,37 @@ def format_value(value,spec='',conversion=-1):
 def label(value,*,user_id=None):
 	if not isinstance(value,str):return value
 	return text(value,user_id=user_id)
-PROMPT_MARKERS='ДЕПОЗИТ НА','ПОПОЛНИТЬ НАКОП. СЧЕТ','СНЯТЬ С НАКОП. СЧЕТА','Заблокировать снятие','КУПИТЬ MPOINT','ПРОДАТЬ MPOINT','Сколько mCoin пополняем','Сколько MPOINT пополняем','ПОПОЛНЕНИЕ mCoin','ПОПОЛНЕНИЕ MPOINT','ВЫВОД mCoin','ВЫВОД MPOINT','Сколько mCoin выводим','Сколько MPOINT выводим','ИЗМЕНИТЬ КУРС ПРОДАЖИ','ИЗМЕНИТЬ КУРС ПОКУПКИ','Оф. Покупка','Оф. Продажа','Продавец','Покупатель'
+PRMA='ДЕПОЗИТ НА','ПОПОЛНИТЬ НАКОП. СЧЕТ','СНЯТЬ С НАКОП. СЧЕТА','Заблокировать снятие','КУПИТЬ MPOINT','ПРОДАТЬ MPOINT','Сколько mCoin пополняем','Сколько MPOINT пополняем','ПОПОЛНЕНИЕ mCoin','ПОПОЛНЕНИЕ MPOINT','ВЫВОД mCoin','ВЫВОД MPOINT','Сколько mCoin выводим','Сколько MPOINT выводим','ИЗМЕНИТЬ КУРС ПРОДАЖИ','ИЗМЕНИТЬ КУРС ПОКУПКИ','Оф. Покупка','Оф. Продажа','Продавец','Покупатель'
 @lru_cache(maxsize=1)
-def _prompt_rules():
-	rules=[]
-	for(source,translations)in CATALOG.items():
-		if not any(marker in source for marker in PROMPT_MARKERS):continue
-		for language in('en','uk','kk'):
-			target=translations[language]
-			if target==source:continue
-			chunks=_FIELD.split(target);pattern='';seen=set()
-			for(position,chunk)in enumerate(chunks):
-				if position%2:
-					if chunk in seen:pattern+=f"(?P=v{chunk})"
+def _pro_rul():
+	ru=[]
+	for(so,tr)in CATALOG.items():
+		if not any(ma in so for ma in PRMA):continue
+		for lng in('en','uk','kk'):
+			dst=tr[lng]
+			if dst==so:continue
+			ch=_FIELD.split(dst);pa='';se=set()
+			for(pos,ch2)in enumerate(ch):
+				if pos%2:
+					if ch2 in se:pa+=f"(?P=v{ch2})"
 					else:
-						if source=='ДЕПОЗИТ НА {0} {1}':value_pattern='\\d{1,3}'if chunk=='0'else'[^\\W\\d_]{1,24}'
-						elif source=='Заблокировать снятие {0}':value_pattern='[✅❌]'
-						else:value_pattern='[^<>\\n]{1,64}?'
-						pattern+=f"(?P<v{chunk}>{value_pattern})";seen.add(chunk)
-				else:pattern+=re.escape(chunk)
-			rules.append((re.compile(pattern),source))
-	return tuple(sorted(rules,key=lambda item:len(item[0].pattern),reverse=True))
+						if so=='ДЕПОЗИТ НА {0} {1}':vp='\\d{1,3}'if ch2=='0'else'[^\\W\\d_]{1,24}'
+						elif so=='Заблокировать снятие {0}':vp='[✅❌]'
+						else:vp='[^<>\\n]{1,64}?'
+						pa+=f"(?P<v{ch2}>{vp})";se.add(ch2)
+				else:pa+=re.escape(ch2)
+			ru.append((re.compile(pa),so))
+	return tuple(sorted(ru,key=lambda item:len(item[0].pattern),reverse=True))
 @lru_cache(maxsize=512)
-def canonical_prompt(value):
+def canon_p(value):
 	if not value:return value or''
-	for(pattern,source)in _prompt_rules():value=pattern.sub(lambda match:_FIELD.sub(lambda field:match.group('v'+field.group(1)),source),value)
+	for(pa,so)in _pro_rul():value=pa.sub(lambda match:_FIELD.sub(lambda field:match.group('v'+field.group(1)),so),value)
 	return value
-def _choice_key(value):value=re.sub('\\s*(?:\\([xх][\\d.,]+\\)|[xх][\\d.,]+)\\s*$','',value.casefold());value=re.sub('^[^\\w<>=]+','',value);return re.sub('[\\s-]+','',value).replace('ё','е')
+def _cho_key(value):value=re.sub('\\s*(?:\\([xх][\\d.,]+\\)|[xх][\\d.,]+)\\s*$','',value.casefold());value=re.sub('^[^\\w<>=]+','',value);return re.sub('[\\s-]+','',value).replace('ё','е')
 @lru_cache(maxsize=128)
-def _choice_aliases(choices):
-	aliases={}
-	for(source,canonical)in choices:
-		for language in LANGUAGES:aliases[_choice_key(translate_template(source,language))]=canonical
-	return aliases
-def canonical_choice(value,choices):return _choice_aliases(choices).get(_choice_key(value or''),value)
+def _cho_ali(choices):
+	al={}
+	for(so,ca)in choices:
+		for lng in LANG:al[_cho_key(tr_tpl(so,lng))]=ca
+	return al
+def canon_c(value,choices):return _cho_ali(choices).get(_cho_key(value or''),value)

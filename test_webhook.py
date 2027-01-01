@@ -11,8 +11,8 @@ with patch.dict(os.environ, TELEGRAM_BOT_TOKEN="123456:test", SQLITE_DB_PATH=":m
 
 class WebhookTests(unittest.IsolatedAsyncioTestCase):
     def test_local_settings(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(main, "WEBHOOK_URL", "https://example.org/webhook"):
-            self.assertRegex(main.WEBHOOK_SECRET, r"^[A-Za-z0-9_-]{32,256}$")
+        with patch.dict(os.environ, {}, clear=True), patch.object(main, "WURL", "https://example.org/webhook"):
+            self.assertRegex(main.WSEC, r"^[A-Za-z0-9_-]{32,256}$")
             self.assertIn("/webhook", {route.resource.canonical for route in main.create_app().router.routes()})
 
     def test_invalid_config(self):
@@ -121,10 +121,10 @@ class WebhookTests(unittest.IsolatedAsyncioTestCase):
         callback.answer.side_effect = answer
         with (
             patch.dict(main.games, {7: game}),
-            patch.object(main, "save_active_game_to_db"),
-            patch.object(main, "show_mines_grid_from_callback", side_effect=edit),
+            patch.object(main, "save_game"),
+            patch.object(main, "grid_cb", side_effect=edit),
         ):
-            await asyncio.wait_for(main.process_cell_click(callback), 1)
+            await asyncio.wait_for(main.cell_tap(callback), 1)
         self.assertFalse(game["is_processing"])
         self.assertEqual(game["revealed"], {2})
         callback.answer.assert_awaited_once()
