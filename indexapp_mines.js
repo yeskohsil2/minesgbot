@@ -131,10 +131,10 @@ function showToast(text, type = "ok") {
         return;
     }
     chip.textContent = text;
-    chip.className = `toast-chip ${type}`;
-    box.classList.add("show");
+    chip.dataset.type = type;
+    box.classList.add("a");
     setTimeout(() => {
-        box.classList.remove("show");
+        box.classList.remove("a");
     }, 2800);
 }
 async function apiRequest(path, method = "GET", body = null) {
@@ -224,12 +224,12 @@ function renderUserHeader() {
 }
 function switchView(tabName) {
     state.tab = tabName;
-    document.querySelectorAll(".panel, .game-view").forEach(el => el.classList.remove("active"));
-    document.querySelectorAll(".tab-btn").forEach(el => el.classList.remove("active"));
+    document.querySelectorAll(".panel, .k").forEach(el => el.classList.remove("l"));
+    document.querySelectorAll(".aw").forEach(el => el.classList.remove("l"));
     const targetPanel = byId(`panel-${tabName}`) || byId(`games-${tabName}-view`) || byId(`view-${tabName}`);
-    const targetTab = document.querySelector(`.tab-btn[data-tab="${tabName}"]`) || byId(`tab-${tabName}`);
-    if (targetPanel) targetPanel.classList.add("active");
-    if (targetTab) targetTab.classList.add("active");
+    const targetTab = document.querySelector(`.aw[data-tab="${tabName}"]`) || byId(`tab-${tabName}`);
+    if (targetPanel) targetPanel.classList.add("l");
+    if (targetTab) targetTab.classList.add("l");
     selectGameTab(tabName);
     if (tabName === "tasks") {
         loadTasks();
@@ -246,11 +246,11 @@ function placeArenaBall(target, angle = 0) {
     const ball = byId("arena-ball");
     const arrow = byId("arena-ball-arrow");
     if (!ball || !target) return;
-    ball.classList.add("live");
+    ball.classList.add("M");
     ball.style.left = `${target.x}%`;
     ball.style.top = `${target.y}%`;
     ball.style.transform = `translate(-50%, -50%) rotate(${Number(angle) || 0}deg)`;
-    if (arrow) arrow.classList.remove("live");
+    if (arrow) arrow.classList.remove("M");
 }
 let bounceTimers = [];
 function clearBounces() {
@@ -264,7 +264,7 @@ function hideArenaBall() {
     const stage = zoomStage();
     if (ball) {
         ball.getAnimations().forEach((anim) => anim.cancel());
-        ball.classList.remove("live");
+        ball.classList.remove("M");
         ball.style.left = "50%";
         ball.style.top = "50%";
         ball.style.opacity = "";
@@ -272,7 +272,7 @@ function hideArenaBall() {
     }
     if (arrow) {
         arrow.getAnimations().forEach((anim) => anim.cancel());
-        arrow.classList.remove("live");
+        arrow.classList.remove("M");
         arrow.style.opacity = "";
     }
     if (stage) {
@@ -416,10 +416,10 @@ async function animateArenaBall(round, customStage = null, customBall = null, cu
     ball.getAnimations().forEach((anim) => anim.cancel());
     if (arrow) arrow.getAnimations().forEach((anim) => anim.cancel());
     stage.getAnimations().forEach((anim) => anim.cancel());
-    ball.classList.add("live");
+    ball.classList.add("M");
     ball.style.display = "block";
     if (arrow) {
-        arrow.classList.add("live");
+        arrow.classList.add("M");
         arrow.style.display = "block";
     }
     stage.style.transformOrigin = "50% 50%";
@@ -503,7 +503,7 @@ function renderArenaRound(round, playing) {
     if (onlineEl) onlineEl.textContent = `${round.onlineCount || 1} онлайн`;
     const statusPill = byId("arena-status-pill");
     if (statusPill) {
-        statusPill.className = `arena-status-pill ${round.status}`;
+        statusPill.dataset.status = round.status;
         if (round.status === "waiting") statusPill.textContent = "Ожидание";
         else if (round.status === "launching") statusPill.textContent = "Запуск!";
         else if (round.status === "live") statusPill.textContent = "Раунд идёт";
@@ -559,10 +559,10 @@ function renderZones(zones, containerId) {
     const field = container.closest(".arena-field");
     if (!zones || zones.length === 0) {
         container.innerHTML = "";
-        if (field) field.classList.remove("has-zones");
+        if (field) field.classList.remove("K");
         return;
     }
-    if (field) field.classList.add("has-zones");
+    if (field) field.classList.add("K");
     let html = "";
     zones.forEach(z => {
         const lx = z.labelX != null ? z.labelX : z.width / 2;
@@ -570,12 +570,12 @@ function renderZones(zones, containerId) {
         const innerLeft = ((lx - z.x) / z.width * 100).toFixed(2);
         const innerTop  = ((ly - z.y) / z.height * 100).toFixed(2);
         html += `
-            <div class="arena-zone" style="left:${z.x}%;top:${z.y}%;width:${z.width}%;height:${z.height}%;background-color:${z.color};">
-                <div class="arena-zone-shape"></div>
-                <div class="arena-zone-inner" style="left:${innerLeft}%;top:${innerTop}%;">
-                    ${playerImage(z, "arena-zone-avatar")}
-                    <div class="arena-zone-label">${escapeHtml(z.name)}</div>
-                    <div class="arena-zone-share">${z.share}%</div>
+            <div class="D" style="left:${z.x}%;top:${z.y}%;width:${z.width}%;height:${z.height}%;background-color:${z.color};">
+                <div class="E"></div>
+                <div class="F" style="left:${innerLeft}%;top:${innerTop}%;">
+                    ${playerImage(z, "G")}
+                    <div class="H">${escapeHtml(z.name)}</div>
+                    <div class="I">${z.share}%</div>
                 </div>
             </div>
         `;
@@ -587,7 +587,7 @@ function renderPlayersList(players) {
     const countEl = byId("arena-players-count");
     if (!list) return;
     if (!players || players.length === 0) {
-        list.innerHTML = `<div class="empty-placeholder">Пока нет ставок в текущем раунде</div>`;
+        list.innerHTML = `<div class="al">Пока нет ставок в текущем раунде</div>`;
         if (countEl) countEl.textContent = "0";
         return;
     }
@@ -595,17 +595,17 @@ function renderPlayersList(players) {
     let html = "";
     players.forEach(p => {
         html += `
-            <div class="arena-player-card">
-                <div class="arena-player-left">
-                    ${playerImage(p, "arena-player-avatar", "border-color:" + (p.color || "#3b82f6"))}
+            <div class="ad">
+                <div class="ae">
+                    ${playerImage(p, "af", "border-color:" + (p.color || "#3b82f6"))}
                     <div>
-                        <div class="arena-player-name">${escapeHtml(p.name)}</div>
-                        <div class="arena-player-sub">${p.anonymous ? '' : p.username ? '@' + escapeHtml(p.username) : 'ID: ' + p.id}</div>
+                        <div class="ag">${escapeHtml(p.name)}</div>
+                        <div class="ah">${p.anonymous ? '' : p.username ? '@' + escapeHtml(p.username) : 'ID: ' + p.id}</div>
                     </div>
                 </div>
-                <div class="arena-player-right">
-                    <div class="arena-player-bet-val">${formatNumber(p.bet)} m¢</div>
-                    <div class="arena-player-share-val">${p.share}% шанс</div>
+                <div class="ai">
+                    <div class="aj">${formatNumber(p.bet)} m¢</div>
+                    <div class="ak">${p.share}% шанс</div>
                 </div>
             </div>
         `;
@@ -673,12 +673,12 @@ function setMaxBet() {
 }
 function openModal(id) {
     const el = byId(id);
-    if (el) el.classList.add("open");
+    if (el) el.classList.add("aX");
     triggerHaptic("light");
 }
 function closeModal(id) {
     const el = byId(id);
-    if (el) el.classList.remove("open");
+    if (el) el.classList.remove("aX");
     triggerHaptic("light");
 }
 function closeModalOnOverlay(event, id) {
@@ -693,35 +693,35 @@ async function openHistoryModal() {
     openModal("modal-history");
     const container = byId("arena-history-list");
     if (!container) return;
-    container.innerHTML = `<div class="empty-placeholder">Загрузка истории...</div>`;
+    container.innerHTML = `<div class="al">Загрузка истории...</div>`;
     try {
         const data = await apiRequest("/api/arena/history");
         if (!data || !data.history || data.history.length === 0) {
-            container.innerHTML = `<div class="empty-placeholder">История раундов пуста</div>`;
+            container.innerHTML = `<div class="al">История раундов пуста</div>`;
             return;
         }
         let html = "";
         data.history.forEach(item => {
             const w = item.winner || {};
             html += `
-                <div class="history-card">
-                    <div class="history-winner-info">
-                        ${playerImage(w, "history-winner-avatar", "border-color:" + (w.color || "#22c55e"))}
+                <div class="be">
+                    <div class="bf">
+                        ${playerImage(w, "bg", "border-color:" + (w.color || "#22c55e"))}
                         <div>
-                            <div class="history-title">🏆 ${escapeHtml(w.name || 'Победитель')}</div>
-                            <div class="history-meta">#${item.roundId} · ${escapeHtml(item.createdAt || '')} · ${w.share || 0}%</div>
+                            <div class="bh">🏆 ${escapeHtml(w.name || 'Победитель')}</div>
+                            <div class="bi">#${item.roundId} · ${escapeHtml(item.createdAt || '')} · ${w.share || 0}%</div>
                         </div>
                     </div>
-                    <div class="history-right">
-                        <div class="history-prize">+${formatNumber(item.totalBank)} m¢</div>
-                        <button type="button" class="replay-btn" onclick="openReplayModal(${item.roundId})">Повтор</button>
+                    <div class="bj">
+                        <div class="bk">+${formatNumber(item.totalBank)} m¢</div>
+                        <button type="button" class="bl" onclick="openReplayModal(${item.roundId})">Повтор</button>
                     </div>
                 </div>
             `;
         });
         container.innerHTML = html;
     } catch (err) {
-        container.innerHTML = `<div class="empty-placeholder">Ошибка загрузки истории</div>`;
+        container.innerHTML = `<div class="al">Ошибка загрузки истории</div>`;
     }
 }
 async function openReplayModal(roundId) {
@@ -809,13 +809,13 @@ function updatePingUI(ms) {
     if (valEl) valEl.textContent = String(ms);
     byId("crash-ping-val").textContent = String(ms);
     if (dotEl) {
-        dotEl.classList.remove("ping-good", "ping-medium", "ping-bad");
+        dotEl.classList.remove("W", "X", "Y");
         if (ms < 100) {
-            dotEl.classList.add("ping-good");
+            dotEl.classList.add("W");
         } else if (ms <= 250) {
-            dotEl.classList.add("ping-medium");
+            dotEl.classList.add("X");
         } else {
-            dotEl.classList.add("ping-bad");
+            dotEl.classList.add("Y");
         }
         byId("crash-ping-dot").className = dotEl.className;
     }
@@ -1038,9 +1038,9 @@ async function calculateSha256InModal() {
     }
     
     if (match) {
-        statusBadge.innerHTML = `<span style="color: #22c55e;">✅ Подлинность подтверждена! Хеш совпадает с результатом раунда #${escapeHtml(roundId)}</span>`;
+        statusBadge.innerHTML = `<span class="cG">✅ Подлинность подтверждена! Хеш совпадает с результатом раунда #${escapeHtml(roundId)}</span>`;
     } else {
-        statusBadge.innerHTML = `<span style="color: #60a5fa;">ℹ️ Хеш успешно вычислен: SHA-256("${escapeHtml(plainString)}")</span>`;
+        statusBadge.innerHTML = `<span class="cH">ℹ️ Хеш успешно вычислен: SHA-256("${escapeHtml(plainString)}")</span>`;
     }
 }
 
@@ -1050,7 +1050,7 @@ async function renderFairHistory() {
     try {
         const data = await apiRequest("/api/arena/history");
         if (!data || !data.history || data.history.length === 0) {
-            listEl.innerHTML = `<div class="empty-placeholder">История раундов пуста</div>`;
+            listEl.innerHTML = `<div class="al">История раундов пуста</div>`;
             return;
         }
         state.fairHistory = data.history;
@@ -1060,27 +1060,27 @@ async function renderFairHistory() {
             const seedVal = item.serverSeed || "Не раскрыт";
             const hashVal = item.roundHash || "Не сформирован";
             html += `
-                <div class="fair-history-item">
-                    <div class="fair-history-head">
-                        <span class="fair-history-round">Раунд #${item.roundId}</span>
-                        <span class="fair-history-badge">✓ SHA-256 MATCH</span>
+                <div class="bS">
+                    <div class="bT">
+                        <span class="bU">Раунд #${item.roundId}</span>
+                        <span class="bV">✓ SHA-256 MATCH</span>
                     </div>
-                    <div class="fair-history-row">
+                    <div class="bW">
                         <strong>Seed:</strong> <span>${escapeHtml(seedVal)}</span>
                     </div>
-                    <div class="fair-history-row">
+                    <div class="bW">
                         <strong>Hash:</strong> <span>${escapeHtml(hashVal)}</span>
                     </div>
                     ${hasSeed ? `
-                    <div style="margin-top: 6px; display: flex; gap: 6px;">
-                        <button type="button" class="replay-btn" style="border-color: rgba(34,197,94,0.3); background: rgba(34,197,94,0.12); color: #86efac;" onclick="fillFairCalc(${item.roundId}, '${escapeHtml(item.serverSeed)}')">⚡ Проверить в калькуляторе</button>
+                    <div class="cI">
+                        <button type="button" class="bl cJ" onclick="fillFairCalc(${item.roundId}, '${escapeHtml(item.serverSeed)}')">⚡ Проверить в калькуляторе</button>
                     </div>` : ''}
                 </div>
             `;
         });
         listEl.innerHTML = html;
     } catch (_) {
-        listEl.innerHTML = `<div class="empty-placeholder">Не удалось загрузить историю раундов</div>`;
+        listEl.innerHTML = `<div class="al">Не удалось загрузить историю раундов</div>`;
     }
 }
 
@@ -1109,38 +1109,36 @@ function generateTaskCardHtml(task) {
     const status = activeTasksStatus[task.id] || 0;
     
     let btnContent = "";
-    let btnClass = "earn-btn";
-    let extraStyle = "";
+    let btnClass = "aO";
     
     if (status === 0) {
         btnContent = `<span>Перейти</span>`;
     } else if (status === 9) {
-        btnClass += " reward-loading";
-        extraStyle = "pointer-events: none;";
-        btnContent = `<span class="eos-icons--loading"></span>`;
+        btnClass += " aP";
+        btnContent = `<span class="ax"></span>`;
     } else if (status === 1) {
-        btnClass += " reward-complete-btn";
+        btnClass += " aQ";
         btnContent = `<svg xmlns="http://www.w3.org/2000/svg" color="#090909" fill="none" height="18px" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg>`;
     } else if (status === 2) {
-        btnClass += " reward-fine-btn";
+        btnClass += " aR";
         btnContent = `<svg xmlns="http://www.w3.org/2000/svg" color="#ffffff" fill="none" height="18px" viewBox="0 0 24 24" stroke-width="3" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>`;
     }
 
-    const rewardClass = status === 1 ? "reward-complete" : (status === 2 ? "reward-fine" : "");
+    const rewardClass = status === 1 ? "aM" : (status === 2 ? "aN" : "");
     const titleText = task.subtitle ? `${escapeHtml(task.title)} (${escapeHtml(task.subtitle)})` : escapeHtml(task.title);
 
     return `
-        <div class="earn-component-container" id="task-card-${escapeHtml(task.id)}">
-            <div class="task-icon sponsor">
+        <div class="aE" id="task-card-${escapeHtml(task.id)}">
+            <div class="aH aI">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="#38bdf8">
                     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10s10-4.48 10-10S17.52 2 12 2m4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19c-.14.75-.42 1-.68 1.03c-.58.05-1.02-.38-1.58-.75c-.88-.58-1.38-.94-2.23-1.5c-.99-.65-.35-1.01.22-1.59c.15-.15 2.71-2.48 2.76-2.69a.2.2 0 0 0-.05-.18c-.06-.05-.14-.03-.21-.02c-.09.02-1.49.95-4.22 2.79c-.4.27-.76.41-1.08.4c-.36-.01-1.04-.2-1.55-.37c-.63-.2-1.12-.31-1.08-.66c.02-.18.27-.36.75-.55c2.92-1.27 4.86-2.11 5.83-2.51c2.78-1.16 3.35-1.36 3.73-1.36c.08 0 .27.02.39.12c.1.08.13.19.14.27c-.01.06.01.24 0 .38"/>
                 </svg>
             </div>
-            <div class="task-item-info">
-                <span class="name">${titleText}</span>
-                <span class="reward ${rewardClass}">+${task.reward} ${escapeHtml(task.currency || 'MP')}</span>
+            <div class="aJ">
+                <span class="aK">${titleText}</span>
+                <span class="aL ${rewardClass}">+${task.reward} ${escapeHtml(task.currency || 'MP')}</span>
             </div>
-            <button type="button" class="${btnClass}" style="${extraStyle}" onclick="executeTask('${escapeHtml(task.id)}', '${escapeHtml(task.url)}')">
+            <button type="button" class="${btnClass}" onclick="executeTask('${escapeHtml(task.id)}', '${escapeHtml(task.url)}')">
                 ${btnContent}
             </button>
         </div>
@@ -1158,7 +1156,7 @@ function renderTasksList(tasks) {
     
     if (sponsorListEl) {
         if (sponsorTasks.length === 0) {
-            sponsorListEl.innerHTML = `<div class="tasks-empty-banner">Спонсорские задания выполнены</div>`;
+            sponsorListEl.innerHTML = `<div class="aG">Спонсорские задания выполнены</div>`;
         } else {
             sponsorListEl.innerHTML = sponsorTasks.map(generateTaskCardHtml).join("");
         }
@@ -1166,7 +1164,7 @@ function renderTasksList(tasks) {
     
     if (playerListEl) {
         if (playerTasks.length === 0) {
-            playerListEl.innerHTML = `<div class="tasks-empty-banner">Заданий от игроков пока нет</div>`;
+            playerListEl.innerHTML = `<div class="aG">Заданий от игроков пока нет</div>`;
         } else {
             playerListEl.innerHTML = playerTasks.map(generateTaskCardHtml).join("");
         }
@@ -1199,7 +1197,7 @@ async function executeTask(taskId, url) {
                 renderTasksList(cachedTasksList);
                 setTimeout(() => {
                     const card = byId(`task-card-${taskId}`);
-                    if (card) card.classList.add("task-removing");
+                    if (card) card.classList.add("aF");
                     setTimeout(() => {
                         activeTasksStatus[taskId] = "deleted";
                         loadTasks();

@@ -22092,7 +22092,12 @@ async def close_arena_sockets(app):
 
 
 class DynamicAssetRotator:
-    def __init__(self):
+    def __init__(self, origin):
+        self.links = {
+            "APP_URL": origin + "/app",
+            "APP_LOGO": origin + "/static/logo.svg",
+            "BOT_URL": "https://t.me/" + BOT_USERNAME.lstrip("@"),
+        }
         self.files = [Path(BASE_DIR) / name for name in ("2minesg.html", "indexapp_mines.js")]
         self.versions = {}
         self.refresh()
@@ -22106,6 +22111,8 @@ class DynamicAssetRotator:
         self.mtimes = mtimes
         self.expires = now + 60
         self.filename = f"indexapp_{secrets.token_hex(6)}.js"
+        for key, url in self.links.items():
+            html_text = html_text.replace(f'"{key}"', json.dumps(url).replace("<", r"\u003c"))
         self.html = html_text.replace("/indexapp_mines.js", "/" + self.filename)
         self.versions[self.filename] = script
         if len(self.versions) > 3:
@@ -22149,16 +22156,17 @@ def register_game_assets(app):
         return web.FileResponse(root / request.match_info["file"], headers={"Cache-Control": "no-cache"})
 
     app.router.add_get(r"/animations/{name:[a-z]+}.json", animation)
-    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|games\.js|games\.css|lottie_light\.min\.js}", frontend)
+    app.router.add_get(r"/static/{file:arena\.jpg|crash\.jpg|games\.js|m\.css|logo\.svg|lottie_light\.min\.js}", frontend)
 
 
 def register_miniapp(app, endpoint):
     dp["miniapp_url"] = endpoint._replace(path="/app").geturl()
-    assets = DynamicAssetRotator()
+    origin = endpoint._replace(path="").geturl()
+    assets = DynamicAssetRotator(origin)
     app[ARENA] = ArenaEngine()
     app[CRASH] = CrashGame()
     register_game_assets(app)
-    app[ARENA].origin = endpoint._replace(path="").geturl()
+    app[ARENA].origin = origin
     schema = json.loads((Path(BASE_DIR) / "schema.json").read_text(encoding="utf-8"))
     schema["servers"] = [{"url": app[ARENA].origin}]
 

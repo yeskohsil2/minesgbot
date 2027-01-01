@@ -63,6 +63,24 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/api/me", headers=headers(21))
         self.assertEqual((await response.json())["user"]["first_name"], "Иван & Co")
 
+    async def test_page_metadata(self):
+        page = await self.client.get("/app", headers={"User-Agent": "curl/8.0"})
+        html = await page.text()
+        self.assertNotIn("<style", html)
+        self.assertNotIn(" style=", html)
+        self.assertIn('href="/static/m.css"', html)
+        css = await self.client.get("/static/m.css")
+        self.assertEqual(css.content_type, "text/css")
+        self.assertNotIn(".fair-calc-status", await css.text())
+        meta = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)[1])
+        self.assertEqual(meta["@context"], "https://schema.org")
+        self.assertEqual(meta["@type"], "Organization")
+        self.assertEqual(meta["url"], "https://example.org:8443/app")
+        self.assertEqual(meta["sameAs"], ["https://t.me/" + main.BOT_USERNAME.lstrip("@")])
+        self.assertEqual(meta["logo"], "https://example.org:8443/static/logo.svg")
+        logo = await self.client.get(urlsplit(meta["logo"]).path)
+        self.assertEqual(logo.content_type, "image/svg+xml")
+
     async def test_schema(self):
         response = await self.client.get("/schema.json", headers={"User-Agent": "curl/8.0"})
         schema = await response.json()

@@ -70,14 +70,14 @@ function renderPlayingCounts(playing) {
         const text = count ? count + (single ? " играет" : " играют") : "Никто не играет";
         if (badge.textContent === text) continue;
         badge.textContent = text;
-        badge.classList.toggle("playing", count > 0);
+        badge.classList.toggle("cn", count > 0);
         badge.hidden = false;
     }
 }
 
 byId("profile-settings").onclick = function () {
     openModal("modal-settings");
-    byId("modal-settings").querySelector(".modal-close-btn").focus();
+    byId("modal-settings").querySelector(".bb").focus();
 };
 
 function setPrivacyButton(value) {
@@ -111,8 +111,8 @@ byId("privacy-toggle").onclick = async function () {
 function selectGameTab(tab) {
     const nav = ["tasks", "profile"].includes(tab) ? tab : "games";
     const selected = byId("tab-" + nav);
-    selected.classList.add("active");
-    document.querySelector(".glass-tabs").style.setProperty("--slot", ["games","tasks","profile"].indexOf(nav));
+    selected.classList.add("l");
+    document.querySelector(".co").style.setProperty("--A", ["games","tasks","profile"].indexOf(nav));
     if (!reducedMotion.matches) animationPlayers.get(selected.querySelector("[data-anim]"))?.goToAndPlay(0, true);
     cancelAnimationFrame(crashFrame);
     if (arenaWs?.readyState === WebSocket.OPEN) arenaWs.send(tab === "crash" ? "crash" : "leave_crash");
@@ -133,7 +133,7 @@ function crashMultiplier(value) {
 function historyChips(items) {
     return items.map(item => {
         const btn = document.createElement("button");
-        btn.className = "crash-chip " + (item.point >= 500 ? "high" : item.point >= 200 ? "mid" : "");
+        btn.className = "cw " + (item.point >= 500 ? "cy" : item.point >= 200 ? "cx" : "");
         btn.textContent = crashMultiplier(item.point);
         btn.onclick = () => showCrashProof(item);
         return btn;
@@ -170,16 +170,16 @@ async function showCrashProof(item = crashRound) {
 function renderCrashPlayers(players) {
     byId("crash-count").textContent = players.length;
     byId("crash-players").innerHTML = players.map(p => `
-        <div class="arena-player-card">
-            <div class="arena-player-left">
-                ${playerImage(p,"arena-player-avatar")}
-                <div class="arena-player-name">${escapeHtml(p.name)}</div>
+        <div class="ad">
+            <div class="ae">
+                ${playerImage(p,"af")}
+                <div class="ag">${escapeHtml(p.name)}</div>
             </div>
-            <div class="arena-player-right">
-                <div class="arena-player-bet-val">${formatNumber(p.bet)} m¢</div>
-                <div class="arena-player-share-val">${p.at ? crashMultiplier(p.at) + " · " + formatNumber(p.payout) + " m¢" : ""}</div>
+            <div class="ai">
+                <div class="aj">${formatNumber(p.bet)} m¢</div>
+                <div class="ak">${p.at ? crashMultiplier(p.at) + " · " + formatNumber(p.payout) + " m¢" : ""}</div>
             </div>
-        </div>`).join("") || '<div class="empty-placeholder">Пока нет ставок</div>';
+        </div>`).join("") || '<div class="al">Пока нет ставок</div>';
 }
 
 function paintCrash() {
@@ -196,11 +196,11 @@ function paintCrash() {
     const label = waiting ? String(Math.max(0,Math.ceil(-elapsed))) : crashMultiplier(multiplier);
     if (byId("crash-number").textContent !== label) byId("crash-number").textContent = label;
     btn.disabled = crashPending || !(open || cashout);
-    btn.classList.toggle("cashout", Boolean(cashout));
+    btn.classList.toggle("cu", Boolean(cashout));
     const action = cashout ? "Забрать" : open ? "Поставить" : waiting ? "Принято" : myCrashBet?.at ? "Забрано" : "Ожидание";
     if (btn.textContent !== action) btn.textContent = action;
     const info = byId("crash-result");
-    info.classList.toggle("won", Boolean(myCrashBet?.at));
+    info.classList.toggle("ct", Boolean(myCrashBet?.at));
     const text = myCrashBet?.at ? "Забрано " + formatNumber(myCrashBet.payout) + " m¢ · " + crashMultiplier(myCrashBet.at)
         : cashout ? "К выплате " + formatNumber(Math.min(Number.MAX_SAFE_INTEGER, Math.floor(myCrashBet.bet * multiplier / 100))) + " m¢"
         : myCrashBet ? (waiting ? "Ставка " : "Потеряно ") + formatNumber(myCrashBet.bet) + " m¢"
@@ -230,13 +230,13 @@ function receiveCrash(data) {
     lastCrashSync = performance.now();
     crashClock = lastCrashSync + (r.start - r.now) * 1000;
     if (changed) {
-        byId("crash-stage").className = "stage stage--" + r.phase;
+        byId("crash-stage").dataset.phase = r.phase;
         byId("crash-phase").textContent = {waiting:"До старта",flying:"Ракета в полёте",crashed:"Ракета взорвалась"}[r.phase];
         byId("crash-id").textContent = "Раунд #" + r.id;
         byId("crash-history").replaceChildren(...historyChips(r.history));
         if (r.phase === "crashed") {
             triggerHaptic("heavy");
-            if (byId("modal-crash").classList.contains("open") && byId("proof-hash").textContent === r.hash) showCrashProof(r);
+            if (byId("modal-crash").classList.contains("aX") && byId("proof-hash").textContent === r.hash) showCrashProof(r);
         }
         syncGameArt();
     }
