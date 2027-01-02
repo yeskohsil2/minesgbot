@@ -6909,6 +6909,7 @@ def reg_up(app):
 	root=JSR/'public/upgrade'
 	src={'up.js':(build_js(UJF),'application/javascript'),'up.css':((root/'up.css').read_bytes(),'text/css')}
 	for name in ('icon.png','fair.png'):src[name]=((root/name).read_bytes(),'image/png')
+	for name in ('1.woff','4.woff','5.woff'):src[name]=((root/name).read_bytes(),'font/woff')
 	for ext,mime in [('jpg','jpeg'),('png','png'),('svg','svg+xml')]:
 		p=root/('banner.'+ext)
 		if p.is_file():src['banner']=(p.read_bytes(),'image/'+mime);break

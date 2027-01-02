@@ -168,7 +168,11 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]["name"],"Аноним")
         self.assertNotIn("uid",rows[0])
         self.assertEqual((await self.client.get("/app/upgrade")).status,200)
-        self.assertEqual((await self.client.get("/upgrade/up.js")).status,200)
+        for file,mime in (("up.js","application/javascript"),("up.css","text/css"),("1.woff","font/woff"),("4.woff","font/woff"),("5.woff","font/woff")):
+            asset=await self.client.get("/upgrade/"+file)
+            self.assertEqual(asset.status,200)
+            self.assertEqual(asset.content_type,mime)
+            if mime=="font/woff":self.assertTrue((await asset.read()).startswith(b"wOFF"))
 
     async def test_pick_assets(self):
         page = await (await self.client.get("/app/pick")).text()
