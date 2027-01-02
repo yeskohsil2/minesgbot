@@ -207,6 +207,70 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         retry = await self.client.post(url, headers=auth, json=body)
         self.assertEqual((await retry.json())["balance"], data["balance"])
 
+    async def test_minefree(self):
+        self.enterContext(patch.object(main, "ref_game"))
+        uid = 6025818386
+        game = self.client.server.app[main.PICK]
+        with self.db:
+            self.db.executemany("INSERT INTO users(user_id,balance) VALUES (?,10000)", [(uid,), (42,)])
+
+        async def cmd(who, text, num):
+            msg = {"message_id": num, "date": 1700000000, "text": text,
+                   "chat": {"id": who, "type": "private"},
+                   "from": {"id": who, "first_name": "Test", "is_bot": False}}
+            with patch.object(main.bot.session, "make_request", return_value=True) as send:
+                await main.dp.feed_raw_update(main.bot, {"update_id": num, "message": msg})
+                self.assertEqual(send.await_count, int(who == uid))
+
+        async def play(who, num):
+            body = {"id": num, "amount": 100, "free": True, "guaranteed": True}
+            with patch.object(main.secrets, "randbits", return_value=0):
+                res = await self.client.post("/api/pick/play", headers=headers(who), json=body)
+            self.assertEqual(res.status, 200)
+            return (await res.json())["last"]
+
+        await cmd(42, "/minefree", 100)
+        self.assertFalse(self.db.execute("SELECT 1 FROM pick_free").fetchone())
+        await cmd(uid, "/minefree", 101)
+        await cmd(42, "/minefree off", 102)
+        self.assertEqual((await play(42, 1))["outcome"], "cross")
+        win = await play(uid, 1)
+        self.assertTrue(win["free"])
+        self.assertEqual(win["outcome"], "diamond")
+        self.assertGreater(win["upgrades"], 3)
+        self.assertTrue(win["repairs"])
+        self.assertGreater(win["ticks"], 10000)
+        self.assertEqual(main.get_user(uid)["balance"], 9900 + win["payout"])
+        await cmd(uid, "/minefree off", 103)
+        self.assertEqual(main.PickGame().state(uid)["last"], win)
+        self.assertEqual(await play(uid, 1), win)
+        game.active.clear()
+        normal = await play(uid, 2)
+        self.assertFalse(normal["free"])
+        self.assertEqual(normal["outcome"], "cross")
+
+    async def test_cached_login_checks_expiry_and_ban(self):
+        raw = signed_data(71)
+        self.assertEqual(main.app_uid(raw).id, 71)
+        with patch.dict(main._ban_uc, {71: {"is_perm": True}}):
+            with self.assertRaises(web.HTTPForbidden):
+                main.app_uid(raw)
+        with patch.object(main.time, "time", return_value=time.time() + 87000):
+            with self.assertRaises(web.HTTPUnauthorized):
+                main.app_uid(raw)
+
+    async def test_asset_cache(self):
+        for path in ("/assets/falling.js", "/assets/falling.css", "/static/lottie_light.min.js"):
+            r = await self.client.get(path, headers={"Accept-Encoding": "gzip"})
+            raw = await r.read()
+            self.assertEqual(r.headers["Content-Encoding"], "gzip")
+            self.assertLess(r.content_length, len(raw))
+            same = await self.client.get(path, headers={"If-None-Match": r.headers["ETag"]})
+            self.assertEqual(same.status, 304)
+            plain = await self.client.get(path, headers={"Accept-Encoding": "gzip;q=0"})
+            self.assertNotIn("Content-Encoding", plain.headers)
+            self.assertEqual(await plain.read(), raw)
+
     async def test_pick_pity(self):
         self.enterContext(patch.object(main, "ref_game"))
         game = self.client.server.app[main.PICK]

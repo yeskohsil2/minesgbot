@@ -29,7 +29,7 @@ from aiogram.webhook.aiohttp_server import SimpleRequestHandler,setup_applicatio
 from contextvars import ContextVar
 from datetime import datetime,timedelta,timezone
 from aiogram import Bot,Dispatcher,types
-from aiogram.filters import Command
+from aiogram.filters import Command as TgCmd
 from aiogram.filters.chat_member_updated import ChatMemberUpdatedFilter as CMF,JOIN_TRANSITION
 from aiogram.types import InlineKeyboardMarkup as IKM,InlineKeyboardButton as IKB,ReplyKeyboardMarkup as RKM,KeyboardButton as KB,ReplyKeyboardRemove as RKR,KeyboardButtonRequestChat as KRC,ChatAdministratorRights as CAR,FSInputFile
 from localization import UI as _UI,LANG as _LANG,UserSettings,text as _l,formatted as _lf,for_val as _fmt,label as _label,loc as _loc,canon_p as _cp,canon_c as _cc,configure as _lcfg,lang_ctx as _lc,tg_lang as _tl
@@ -131,12 +131,19 @@ async def pg_action(game,cb):
 		try:yield
 		finally:await ack
 	finally:game['is_processing']=False
+def Command(*names):
+	cmd=TgCmd(*names)
+	async def check(message,bot,cmd_key=None):
+		if cmd_key is not None and cmd_key not in names:return False
+		return await cmd(message,bot)
+	return check
 def _inl_fil(predicate):
 	async def evaluate(event):return predicate(event)
 	return evaluate
 TAIN=[{'id':'mines2gm','chat':'@mines2gm','title':'Подписка на канал','reward':1,'url':'https://t.me/mines2gm'}]
 SQL="\nCREATE TABLE IF NOT EXISTS users (\n    user_id INTEGER PRIMARY KEY,\n    username TEXT DEFAULT NULL,\n    balance INTEGER DEFAULT 0,\n    games INTEGER DEFAULT 0,\n    lost INTEGER DEFAULT 0,\n    bonus_time TEXT DEFAULT NULL,\n    registered_at TEXT DEFAULT NULL,\n    mp_balance INTEGER DEFAULT 0,\n    mp_daily_transferred INTEGER DEFAULT 0,\n    mp_daily_date TEXT DEFAULT NULL,\n    ref_earned INTEGER DEFAULT 0,\n    ref_count INTEGER DEFAULT 0,\n    referred_by INTEGER DEFAULT NULL,\n    max_balance INTEGER DEFAULT 0,\n    first_name TEXT DEFAULT NULL\n);\n\nCREATE TABLE IF NOT EXISTS chat_members (\n    user_id INTEGER,\n    chat_id INTEGER,\n    PRIMARY KEY (user_id, chat_id)\n);\n\nCREATE TABLE IF NOT EXISTS bans (\n    user_id INTEGER PRIMARY KEY,\n    reason TEXT,\n    until TEXT,\n    is_permanent INTEGER DEFAULT 0\n);\n\nCREATE TABLE IF NOT EXISTS games_history (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    user_id INTEGER,\n    game_type TEXT,\n    bet INTEGER,\n    result TEXT,\n    win_amount INTEGER DEFAULT 0,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS anonymous_players (\n    user_id INTEGER PRIMARY KEY\n);\n\nCREATE TABLE IF NOT EXISTS pick_state (\n    user_id INTEGER PRIMARY KEY,\n    ends REAL NOT NULL,\n    data TEXT NOT NULL\n);\n\nCREATE INDEX IF NOT EXISTS pick_ends ON pick_state(ends);\n\nCREATE TABLE IF NOT EXISTS crash_current (\n    id INTEGER PRIMARY KEY,\n    state TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS crash_history (\n    round_id INTEGER PRIMARY KEY,\n    data TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS arena_current (\n    id INTEGER PRIMARY KEY,\n    state TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS arena_history (\n    round_id INTEGER PRIMARY KEY,\n    data TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS join_verifications (\n    chat_id INTEGER NOT NULL,\n    user_id INTEGER NOT NULL,\n    token TEXT UNIQUE NOT NULL,\n    question INTEGER,\n    correct INTEGER,\n    deadline REAL,\n    notice_id INTEGER,\n    PRIMARY KEY (chat_id, user_id)\n);\n\nCREATE TABLE IF NOT EXISTS telegram_updates (\n    bot_id INTEGER NOT NULL,\n    update_id INTEGER NOT NULL,\n    event_key TEXT NOT NULL,\n    received_at INTEGER NOT NULL,\n    PRIMARY KEY (bot_id, update_id),\n    UNIQUE (bot_id, event_key)\n);\n\nCREATE TABLE IF NOT EXISTS game_stats (\n    user_id INTEGER PRIMARY KEY,\n    mines INTEGER DEFAULT 0,\n    tower INTEGER DEFAULT 0,\n    qwak INTEGER DEFAULT 0,\n    diamonds INTEGER DEFAULT 0,\n    crash INTEGER DEFAULT 0,\n    pick INTEGER DEFAULT 0,\n    slots INTEGER DEFAULT 0,\n    bowling INTEGER DEFAULT 0,\n    dice INTEGER DEFAULT 0,\n    coin INTEGER DEFAULT 0,\n    chest INTEGER DEFAULT 0,\n    fishing INTEGER DEFAULT 0,\n    scratch INTEGER DEFAULT 0,\n    darts INTEGER DEFAULT 0,\n    basketball INTEGER DEFAULT 0,\n    football INTEGER DEFAULT 0,\n    roulette INTEGER DEFAULT 0,\n    twentyone INTEGER DEFAULT 0,\n    gold INTEGER DEFAULT 0,\n    snowflakes INTEGER NOT NULL DEFAULT 0\n);\n\nCREATE TABLE IF NOT EXISTS transfers_history (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    sender_id INTEGER,\n    receiver_id INTEGER,\n    amount INTEGER,\n    commission INTEGER DEFAULT 0,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS active_games_state (\n    game_id INTEGER PRIMARY KEY,\n    owner_id INTEGER,\n    chat_id INTEGER,\n    game_type TEXT,\n    stage TEXT,\n    bet INTEGER,\n    mine_count INTEGER,\n    mine_positions TEXT,\n    revealed TEXT,\n    level INTEGER,\n    game_over INTEGER DEFAULT 0,\n    won INTEGER DEFAULT 0,\n    exploded_mine INTEGER DEFAULT NULL,\n    demo_mode INTEGER DEFAULT 0,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS promo_codes (\n    code TEXT PRIMARY KEY,\n    reward INTEGER,\n    total_activations INTEGER,\n    remaining_activations INTEGER,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS promo_activations (\n    code TEXT,\n    user_id INTEGER,\n    activated_at TEXT,\n    PRIMARY KEY (code, user_id)\n);\n\nCREATE TABLE IF NOT EXISTS top_bans (\n    user_id INTEGER PRIMARY KEY,\n    banned_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS transfer_bans (\n    user_id INTEGER PRIMARY KEY,\n    banned_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS mp_transfers_history (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    sender_id INTEGER,\n    receiver_id INTEGER,\n    amount INTEGER,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS time_deposits (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    user_id INTEGER,\n    amount INTEGER,\n    days INTEGER,\n    percent REAL,\n    profit INTEGER,\n    is_locked INTEGER DEFAULT 0,\n    status TEXT DEFAULT 'active',\n    created_at TEXT,\n    end_at TEXT,\n    created_at_dt TEXT,\n    end_at_dt TEXT\n);\n\nCREATE TABLE IF NOT EXISTS savings_accounts (\n    user_id INTEGER PRIMARY KEY,\n    balance INTEGER DEFAULT 0,\n    accumulated_interest REAL DEFAULT 0.0,\n    total_earned INTEGER DEFAULT 0,\n    last_accrual TEXT\n);\n\nCREATE TABLE IF NOT EXISTS savings_history (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    user_id INTEGER,\n    type TEXT,\n    amount INTEGER,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS bank_settings (\n    user_id INTEGER PRIMARY KEY,\n    notifications_enabled INTEGER DEFAULT 1\n);\n\nCREATE TABLE IF NOT EXISTS referrals (\n    referrer_id INTEGER,\n    referral_id INTEGER PRIMARY KEY,\n    is_active INTEGER DEFAULT 0,\n    bonus_paid INTEGER DEFAULT 0,\n    earned_from_losses INTEGER DEFAULT 0,\n    joined_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS p2p_accounts (\n    user_id INTEGER PRIMARY KEY,\n    mcoin_balance INTEGER DEFAULT 0,\n    mp_balance INTEGER DEFAULT 0,\n    rating INTEGER DEFAULT 0,\n    deals_count INTEGER DEFAULT 0,\n    last_deposit_date TEXT DEFAULT NULL,\n    sell_order_active INTEGER DEFAULT 0,\n    sell_price INTEGER DEFAULT 0,\n    buy_order_active INTEGER DEFAULT 0,\n    buy_price INTEGER DEFAULT 0\n);\n\nCREATE TABLE IF NOT EXISTS p2p_deals_history (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    buyer_id INTEGER,\n    seller_id INTEGER,\n    amount_mp INTEGER,\n    price_per_mp INTEGER,\n    total_mcoin INTEGER,\n    commission INTEGER DEFAULT 0,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS p2p_deal_ratings (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    deal_id INTEGER,\n    rater_id INTEGER,\n    target_id INTEGER,\n    rating_change INTEGER,\n    created_at TEXT,\n    UNIQUE(deal_id, rater_id)\n);\n\nCREATE TABLE IF NOT EXISTS p2p_bot_stats (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    user_id INTEGER,\n    amount_mp INTEGER,\n    amount_mcoin INTEGER,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS p2p_settings (\n    id INTEGER PRIMARY KEY,\n    official_sell_enabled INTEGER DEFAULT 1,\n    official_buy_enabled INTEGER DEFAULT 1,\n    official_sell_rate INTEGER DEFAULT 10000,\n    official_buy_rate INTEGER DEFAULT 10000,\n    rate_min INTEGER DEFAULT 7000,\n    rate_max INTEGER DEFAULT 29000,\n    interval_minutes INTEGER DEFAULT 150,\n    last_update TEXT DEFAULT NULL\n);\n\nCREATE TABLE IF NOT EXISTS user_completed_tasks (\n    user_id INTEGER,\n    task_id TEXT,\n    completed_at TEXT,\n    PRIMARY KEY (user_id, task_id)\n);\n\nCREATE TABLE IF NOT EXISTS p2p_promotions (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    user_id INTEGER NOT NULL,\n    chat_id INTEGER NOT NULL,\n    chat_title TEXT NOT NULL,\n    chat_username TEXT,\n    chat_type TEXT NOT NULL,\n    price_per_sub INT NOT NULL,\n    total_subs INT NOT NULL,\n    completed_subs INT DEFAULT 0,\n    total_spent INT NOT NULL,\n    is_active INTEGER DEFAULT 1,\n    created_at TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS temple_user_stats (\n    user_id INTEGER PRIMARY KEY,\n    gifts_sent INTEGER DEFAULT 0,\n    stars_spent INTEGER DEFAULT 0,\n    updated_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS temple_gifts_history (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    sender_id INTEGER,\n    receiver_id INTEGER,\n    gift_key TEXT,\n    gift_name TEXT,\n    stars_cost INTEGER,\n    comment TEXT,\n    created_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS demo_modes (\n    user_id INTEGER PRIMARY KEY,\n    enabled INTEGER DEFAULT 1,\n    updated_at TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS bot_user_settings (\n    user_id INTEGER PRIMARY KEY,\n    language TEXT DEFAULT 'ru',\n    bot_nickname TEXT DEFAULT NULL,\n    hide_top_username INTEGER DEFAULT 0,\n    demo_balance INTEGER DEFAULT NULL,\n    updated_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS checks_access (\n    user_id INTEGER PRIMARY KEY,\n    purchased_at TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS mcoin_checks (\n    check_code TEXT PRIMARY KEY,\n    creator_id INTEGER NOT NULL,\n    amount INTEGER NOT NULL,\n    total_activations INTEGER NOT NULL,\n    remaining_activations INTEGER NOT NULL,\n    created_at TEXT NOT NULL,\n    is_active INTEGER DEFAULT 1\n);\n\nCREATE TABLE IF NOT EXISTS check_activations (\n    check_code TEXT,\n    user_id INTEGER,\n    activated_at TEXT,\n    PRIMARY KEY (check_code, user_id)\n);\n\nCREATE TABLE IF NOT EXISTS bot_admin_role_overrides (\n    user_id INTEGER PRIMARY KEY,\n    enabled INTEGER NOT NULL,\n    updated_by INTEGER,\n    updated_at TEXT\n);\n\nCREATE TABLE IF NOT EXISTS admin_controls (\n    admin_id INTEGER PRIMARY KEY,\n    transfer_limit INTEGER DEFAULT 0,\n    issue_limit INTEGER DEFAULT 0,\n    mp_transfer_limit INTEGER DEFAULT 0,\n    mp_issue_limit INTEGER DEFAULT 0,\n    transfer_used INTEGER DEFAULT 0,\n    issue_used INTEGER DEFAULT 0,\n    mp_transfer_used INTEGER DEFAULT 0,\n    mp_issue_used INTEGER DEFAULT 0,\n    usage_date TEXT DEFAULT NULL,\n    can_ban INTEGER DEFAULT 1,\n    can_transfer INTEGER DEFAULT 1,\n    can_issue INTEGER DEFAULT 1,\n    can_set INTEGER DEFAULT 1,\n    can_mp_transfer INTEGER DEFAULT 1,\n    can_mp_issue INTEGER DEFAULT 1,\n    updated_by INTEGER DEFAULT NULL,\n    updated_at TEXT DEFAULT NULL\n);\n\nCREATE TABLE IF NOT EXISTS admin_audit_outbox (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    message TEXT NOT NULL,\n    created_at TEXT NOT NULL\n);\n\n\n"
 IDX='CREATE INDEX IF NOT EXISTS idx_users_username ON users(LOWER(username))','CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC)','CREATE INDEX IF NOT EXISTS idx_users_max_balance ON users(max_balance DESC)','CREATE INDEX IF NOT EXISTS idx_users_games ON users(games DESC)','CREATE INDEX IF NOT EXISTS idx_users_lost ON users(lost DESC)','CREATE INDEX IF NOT EXISTS idx_chat_members_chat ON chat_members(chat_id, user_id)','CREATE INDEX IF NOT EXISTS idx_pending_verifications ON join_verifications(user_id) WHERE deadline IS NULL','CREATE INDEX IF NOT EXISTS idx_telegram_updates_time ON telegram_updates(received_at)','CREATE INDEX IF NOT EXISTS idx_games_history_user ON games_history(user_id, id DESC)','CREATE INDEX IF NOT EXISTS idx_transfers_sender ON transfers_history(sender_id, id DESC)','CREATE INDEX IF NOT EXISTS idx_transfers_receiver ON transfers_history(receiver_id, id DESC)','CREATE INDEX IF NOT EXISTS idx_mp_transfers_sender ON mp_transfers_history(sender_id, id DESC)','CREATE INDEX IF NOT EXISTS idx_mp_transfers_receiver ON mp_transfers_history(receiver_id, id DESC)','CREATE INDEX IF NOT EXISTS idx_deposits_user_status ON time_deposits(user_id, status, id DESC)','CREATE INDEX IF NOT EXISTS idx_deposits_due ON time_deposits(status, end_at_dt)','CREATE INDEX IF NOT EXISTS idx_savings_history_user ON savings_history(user_id, id DESC)','CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer_id, referral_id)','CREATE INDEX IF NOT EXISTS idx_p2p_deals_buyer ON p2p_deals_history(buyer_id, id DESC)','CREATE INDEX IF NOT EXISTS idx_p2p_deals_seller ON p2p_deals_history(seller_id, id DESC)','CREATE INDEX IF NOT EXISTS idx_p2p_bot_created ON p2p_bot_stats(created_at)','CREATE INDEX IF NOT EXISTS idx_promotions_user ON p2p_promotions(user_id, is_active, id DESC)','CREATE INDEX IF NOT EXISTS idx_mcoin_checks_creator ON mcoin_checks(creator_id)','CREATE INDEX IF NOT EXISTS idx_check_activations_user ON check_activations(user_id)','CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users(referred_by)','CREATE INDEX IF NOT EXISTS idx_users_mp_balance ON users(mp_balance DESC)','CREATE INDEX IF NOT EXISTS idx_transfers_history_users ON transfers_history(sender_id, receiver_id)','CREATE INDEX IF NOT EXISTS idx_time_deposits_user_status ON time_deposits(user_id, status)','CREATE INDEX IF NOT EXISTS idx_promo_activations_user ON promo_activations(user_id)','CREATE INDEX IF NOT EXISTS idx_temple_gifts_sender ON temple_gifts_history(sender_id)','CREATE INDEX IF NOT EXISTS idx_temple_gifts_receiver ON temple_gifts_history(receiver_id)','CREATE INDEX IF NOT EXISTS idx_p2p_sell_offers ON p2p_accounts(sell_price) WHERE sell_order_active = 1 AND sell_price > 0 AND mp_balance > 0','CREATE INDEX IF NOT EXISTS idx_p2p_buy_offers ON p2p_accounts(buy_price DESC) WHERE buy_order_active = 1 AND buy_price > 0 AND mcoin_balance >= buy_price','CREATE INDEX IF NOT EXISTS idx_savings_positive ON savings_accounts(user_id) WHERE balance > 0'
+SQL+='CREATE TABLE IF NOT EXISTS pick_free (user_id INTEGER PRIMARY KEY);'
 class SQLiteConnection(sqlite3.Connection):
 	def __init__(self,db=None):
 		db=db or DBP
@@ -271,6 +278,7 @@ def _eve_rc(function):
 			if not sc[3]:sc[3]=True;asyncio.get_running_loop().call_soon(_cle_er,sc)
 		return v
 	return wrapped
+_gc_up=itertools.count()
 @dp.update.outer_middleware()
 async def ded_upd(handler,event:types.Update,data):
 	if event.message:key=f"message:{event.message.chat.id}:{event.message.message_id}"
@@ -278,7 +286,9 @@ async def ded_upd(handler,event:types.Update,data):
 	elif event.pre_checkout_query:key=f"checkout:{event.pre_checkout_query.id}"
 	else:key=f"update:{event.update_id}"
 	now=int(time.time())
-	with conn:conn.execute('DELETE FROM telegram_updates WHERE rowid IN (SELECT rowid FROM telegram_updates WHERE received_at < ? LIMIT 100)',(now-86400,));in2=conn.execute('INSERT INTO telegram_updates (bot_id, update_id, event_key, received_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',(data['bot'].id,event.update_id,key,now)).rowcount
+	with conn:
+		if next(_gc_up)%100==0:conn.execute('DELETE FROM telegram_updates WHERE rowid IN (SELECT rowid FROM telegram_updates WHERE received_at < ? LIMIT 250)',(now-86400,))
+		in2=conn.execute('INSERT INTO telegram_updates (bot_id, update_id, event_key, received_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',(data['bot'].id,event.update_id,key,now)).rowcount
 	if not in2:logging.info('Skipped duplicate Telegram update %s',event.update_id);return
 	return await handler(event,data)
 @dp.update.outer_middleware()
@@ -891,6 +901,8 @@ def is_bc(text,chat_type='private'):
 @dp.message.outer_middleware()
 @_loc
 async def sav_um(handler,event,data):
+	txt=(event.text or event.caption or '').lstrip()
+	data['cmd_key']=txt.split(None,1)[0][1:].partition('@')[0]if txt.startswith('/')else''
 	if event.from_user:
 		_ens_ul(event.from_user);sav_use(event.from_user.id,event.from_user.username,event.from_user.first_name)
 		if event.chat and event.chat.type in['group','supergroup']:add_cm(event.from_user.id,event.chat.id)
@@ -1472,6 +1484,15 @@ async def pr_ch_ba(callback:types.CallbackQuery):
 	if callback.message.chat.type!='private':return
 	try:await callback.message.edit_text(_l('<b>Привет! <tg-emoji emoji-id="5350612670435313545">👋</tg-emoji> Ты в Мины Бот — место, где время летит незаметно!</b>\n\n🎮 Много бесплатных игр без скачивания, прямо в Telegram.\n\nСоревнуйся с друзьями и прокачивай свои каналы и чаты. 🏆'),parse_mode=PM.HTML,reply_markup=IKM(inline_keyboard=[[IKB(text=_l('Играть'),callback_data='play',style='success',icon_custom_emoji_id='5350612670435313545')],[IKB(text=_l('🧾 Чеки'),callback_data='checks_menu',style='primary')],[IKB(text=_l('Добавить бота в чат'),url=f"https://t.me/{BNAME}?startgroup=start",style='primary',icon_custom_emoji_id='5393194986252542669')]]))
 	except Exception:pass
+MF=6025818386
+@dp.message(Command('minefree'))
+async def minefree(message:types.Message):
+	if not message.from_user or message.from_user.id!=MF or message.sender_chat:return
+	arg=(message.text or message.caption).split(maxsplit=1)
+	if len(arg)>1 and arg[1].strip().lower()!='off':return await message.answer('/minefree или /minefree off')
+	on=len(arg)==1
+	with conn:conn.execute('INSERT OR IGNORE INTO pick_free VALUES (?)'if on else'DELETE FROM pick_free WHERE user_id=?',(MF,))
+	await message.answer('⛏ Алмазная кирка включена со следующего броска.'if on else'⛏ Обычный режим со следующего броска.')
 @dp.message(Command('newyear'))
 @_loc
 async def cmd_ny(message:types.Message):usr=message.from_user;row=conn.execute('SELECT snowflakes FROM game_stats WHERE user_id = ?',(usr.id,)).fetchone();bal=row[0]if row else 0;txt=_lf('<tg-emoji emoji-id="5289599503194661657">❄️</tg-emoji> {0},<i> с новым годом!</i>\n\nУ тебя на балансе <b>{1}</b><tg-emoji emoji-id="5449449325434266744">❄️</tg-emoji>',(get_um(usr.id,usr.first_name),bal));kb=IKM(inline_keyboard=[[IKB(text=_l('Обменник'),callback_data='newyear_exchange',icon_custom_emoji_id='5377336227533969892',style='danger')],[IKB(text=_l('Что это?'),callback_data='newyear_info')]]);await message.answer(txt,reply_markup=kb,parse_mode=PM.HTML)
@@ -6407,7 +6428,7 @@ async def on_shu(bot:Bot)->None:await _sto_al()
 AZC=['#2563eb','#10b981','#f59e0b','#8b5cf6','#ec4899','#06b6d4','#f97316','#84cc16','#e11d48','#6366f1']
 class ArenaEngine:
 	def __init__(self):
-		self.active_users={};self.hidden={row[0]for row in conn.execute('SELECT user_id FROM anonymous_players')};self.privacy_version=0;self.sockets=set();self.sessions=OrderedDict();row=conn.execute('SELECT state FROM arena_current WHERE id = 1').fetchone()
+		self.changed=asyncio.Event();self.active_users=OrderedDict();self.hidden={row[0]for row in conn.execute('SELECT user_id FROM anonymous_players')};self.privacy_version=0;self.sockets=set();self.sessions=OrderedDict();row=conn.execute('SELECT state FROM arena_current WHERE id = 1').fetchone()
 		if row:self.current_round=json.loads(row[0]);self.round_counter=self.current_round['id']
 		else:
 			self.round_counter=conn.execute('SELECT COALESCE(MAX(round_id), 0) FROM arena_history').fetchone()[0];self.create_new_round()
@@ -6435,14 +6456,11 @@ class ArenaEngine:
 				if pr['status']!=self.current_round['status']:self.save_round()
 		except Exception:self.current_round=pr;self.round_counter=pr['id'];raise
 	def touch_user(self,user_id):
-		if user_id:self.active_users[user_id]=time.time()
+		if user_id:self.active_users[user_id]=time.monotonic();self.active_users.move_to_end(user_id)
 	def get_online_count(self):
-		now=time.time();ac=[]
-		for(uid,val)in list(self.active_users.items()):
-			t=val.get('lastSeen',0)if isinstance(val,dict)else val if isinstance(val,(int,float))else 0
-			if now-t<6e1:ac.append(uid)
-			else:self.active_users.pop(uid,None)
-		return max(1,len(ac))
+		end=time.monotonic()-60
+		while self.active_users and next(iter(self.active_users.values()))<=end:self.active_users.popitem(last=False)
+		return max(1,len(self.active_users))
 	def create_new_round(self):now=datetime.now(MSK_TZ);self.round_counter+=1;ss=secrets.token_hex(32);rh=hashlib.sha256(f"{self.round_counter}:{ss}".encode('utf-8')).hexdigest();self.current_round={'id':self.round_counter,'server_seed':ss,'round_hash':rh,'status':'waiting','createdAt':now.isoformat(),'createdAtStr':now.strftime('%d-%m-%Y %H:%M:%S'),'statusStartedAt':time.time(),'countdownDuration':15.,'liveDuration':8.,'finishedDuration':6.,'totalBank':0,'players':[],'zones':[],'winner':None,'ballTrajectory':None}
 	def compute_zones(self,players,total_bank):
 		if not players:return[]
@@ -6517,7 +6535,7 @@ class ArenaEngine:
 		r=self.current_round
 		if r['status']not in['waiting','launching']:return False,'Раунд уже запущен, дождитесь следующего!'
 		if bet_amount<=0:return False,'Сумма ставки должна быть больше 0!'
-		self.active_users[user_id]={'name':user_name or f"Игрок #{user_id}",'username':user_username or'','avatar':user_avatar or'','lastSeen':time.time()};ex=next((p for p in r['players']if p['id']==user_id),None)
+		self.touch_user(user_id);ex=next((p for p in r['players']if p['id']==user_id),None)
 		if ex:
 			ex['bet']+=bet_amount
 			if user_avatar:ex['avatar']=user_avatar
@@ -6585,11 +6603,11 @@ async def set_ano(request):
 		else:conn.execute('DELETE FROM anonymous_players WHERE user_id = ?',(uid,))
 	if en:ar.hidden.add(uid)
 	else:ar.hidden.discard(uid)
-	ar.privacy_version+=1;return web.json_response({'anonymous':en})
+	ar.privacy_version+=1;ar.changed.set();request.app[CRASH].changed.set();return web.json_response({'anonymous':en})
 CRGR=math.log(10)/6.6
 def crash_x(seed):di=hashlib.sha256(seed.encode()).hexdigest();un=int(di[:13],16)/(1<<52);return max(100,math.floor(97/(1-un)+.5))
 class CrashGame:
-	def __init__(self):self.viewers={};self.revision=0;row=conn.execute('SELECT state FROM crash_current WHERE id = 1').fetchone();self.round=json.loads(row[0])if row else None;self.history=[json.loads(row[0])for row in conn.execute('SELECT data FROM crash_history ORDER BY round_id DESC LIMIT 10')]
+	def __init__(self):self.changed=asyncio.Event();self.viewers={};self.revision=0;row=conn.execute('SELECT state FROM crash_current WHERE id = 1').fetchone();self.round=json.loads(row[0])if row else None;self.history=[json.loads(row[0])for row in conn.execute('SELECT data FROM crash_history ORDER BY round_id DESC LIMIT 10')]
 	def save(self,state):conn.execute('INSERT OR REPLACE INTO crash_current (id, state) VALUES (1, ?)',(json.dumps(state,ensure_ascii=False),))
 	def begin(self,now):
 		num=self.history[0]['id']+1 if self.history else 1;se=secrets.token_hex(16);po=crash_x(se);st={'id':num,'seed':se,'hash':hashlib.sha256(f"{num}:{se}".encode()).hexdigest(),'point':po,'start':now+5,'end':now+5+math.log(po/100)/CRGR,'players':[],'settled':False}
@@ -6637,9 +6655,13 @@ async def crash_api(request):
 	if request.method=='POST':
 		act=request.match_info['action']
 		if act=='bet'and is_du(usr.id):raise web.HTTPForbidden(text='Для участия отключи деморежим в боте')
-		d=await req_bod(request);g.play(usr,int(request.match_info['round_id']),act,d.get('amount'))
+		d=await req_bod(request);g.play(usr,int(request.match_info['round_id']),act,d.get('amount'));g.changed.set();request.app[ARENA].changed.set()
 	else:g.advance(time.time(),start=True)
 	st=g.snapshot(request.app[ARENA].hidden);return web.json_response({'crash':st,'mine':g.own_bet(usr.id),'balance':get_user(usr.id)['balance']})
+async def wait_tick(ev,dt):
+	try:await asyncio.wait_for(ev.wait(),dt)
+	except asyncio.TimeoutError:pass
+	ev.clear()
 async def cra_tic(app):
 	g=app[CRASH];ar=app[ARENA];la=None
 	while True:
@@ -6652,13 +6674,15 @@ async def cra_tic(app):
 					for(ws,uid)in tuple(g.viewers.items()):msg='{"crash":'+pa+',"mine":'+json.dumps(bi.get(uid))+'}';se.append(asyncio.wait_for(ws.send_str(msg),1))
 					await asyncio.gather(*se,return_exceptions=True);la=key
 		except Exception:logging.exception('Crash update failed')
-		await asyncio.sleep(.1 if g.viewers else .5)
+		await wait_tick(g.changed,.1 if g.viewers else .5)
 ARENA=web.AppKey('arena',ArenaEngine)
 APUS=getattr(web,'RequestKey',web.AppKey)('miniapp_user',object)
 API_IPS={'151.106.6.50','127.0.0.1','localhost','::1'}
+@lru_cache(maxsize=1024)
+def _tg_data(raw):return safe_parse_webapp_init_data(BTOK,raw)
 def app_uid(raw):
 	try:
-		d=safe_parse_webapp_init_data(BTOK,raw)
+		d=_tg_data(raw)
 		if not d.user or not-30<=time.time()-d.auth_date.timestamp()<=86400:raise ValueError
 	except(ValueError,TypeError,OverflowError):raise web.HTTPUnauthorized(text='Открой приложение заново через Telegram')
 	if che_ub(d.user.id):raise web.HTTPForbidden(text='Доступ ограничен')
@@ -6722,9 +6746,13 @@ async def app_check(request):
 		except TErr:logging.warning('Could not notify promotion owner %s',pr['user_id'])
 	return web.json_response({'success':True,'mp_balance':up[0],'message':f"Начислено {re2} MP"})
 class PickGame:
-	def __init__(self):self.source=(JSR/'public/shaft.js').read_text(encoding='utf-8');self.active=dict(conn.execute('SELECT user_id, ends FROM pick_state WHERE ends > ?',(time.time(),)));self.pending=set()
+	def __init__(self):self.js=threading.local();self.source=(JSR/'public/shaft.js').read_text(encoding='utf-8');self.active=dict(conn.execute('SELECT user_id, ends FROM pick_state WHERE ends > ?',(time.time(),)));self.pending=set()
 	def count(self):now=time.time();self.active={uid:end for(uid,end)in self.active.items()if end>now};return len(self.active)
-	def simulate(self,seed,guaranteed):import quickjs;en=quickjs.Context();en.eval(self.source);return json.loads(en.eval('Shaft.result')(seed,guaranteed))
+	def simulate(self,seed,guaranteed,free=False):
+		if not hasattr(self.js,'roll'):
+			import quickjs
+			en=quickjs.Context();en.eval(self.source);self.js.roll=en.eval('Shaft.result')
+		return json.loads(self.js.roll(seed,guaranteed,free))
 	def state(self,uid):
 		row=conn.execute('SELECT data FROM pick_state WHERE user_id = ?',(uid,)).fetchone()
 		if row:return json.loads(row[0])
@@ -6738,10 +6766,11 @@ class PickGame:
 		if num==st['id']and amt==st['last']['bet']and sp==st['last']['speed']:return st
 		if num!=st['id']+1 or uid in self.pending or self.active.get(uid,0)>time.time():raise web.HTTPConflict(text='Дождись завершения раунда')
 		if get_user(uid)['balance']<amt:raise web.HTTPConflict(text='Недостаточно mCoin')
+		free=uid==MF and bool(conn.execute('SELECT 1 FROM pick_free WHERE user_id=?',(uid,)).fetchone())
 		st2=st['misses']if amt<=st['limit']else 0;se=secrets.randbits(32);self.pending.add(uid)
-		try:res=await asyncio.to_thread(self.simulate,se,st2>=7)
+		try:res=await asyncio.to_thread(self.simulate,se,st2>=7,free)
 		finally:self.pending.remove(uid)
-		pa=min(9007199254740991,amt*res['mult']//100);mi=st2+1 if res['outcome']=='cross'else 0;start=time.time();end=start+(1.3,1,.66)[sp-1]+res['ticks']/(60*sp);res.update(seed=se,guaranteed=st2>=7,speed=sp,bet=amt,payout=pa,start=start,end=end);st={'id':num,'misses':mi,'limit':amt if mi else 0,'last':res,'recent':[res['mult'],*st['recent'][:9]]};st3='win'if pa>amt else'draw'if pa==amt else'lose'
+		pa=min(9007199254740991,amt*res['mult']//100);mi=st2+1 if res['outcome']=='cross'else 0;start=time.time();end=start+(1.3,1,.66)[sp-1]+res['ticks']/(60*sp);res.update(seed=se,free=free,guaranteed=st2>=7,speed=sp,bet=amt,payout=pa,start=start,end=end);st={'id':num,'misses':mi,'limit':amt if mi else 0,'last':res,'recent':[res['mult'],*st['recent'][:9]]};st3='win'if pa>amt else'draw'if pa==amt else'lose'
 		with conn:
 			pa2=conn.execute('UPDATE users SET balance=balance-?+?, games=games+1, lost=lost+?, max_balance=MAX(COALESCE(max_balance,0),balance-?+?) WHERE user_id=? AND balance>=?',(amt,pa,max(0,amt-pa),amt,pa,uid,amt)).rowcount
 			if not pa2:raise web.HTTPConflict(text='Недостаточно mCoin')
@@ -6750,10 +6779,10 @@ class PickGame:
 PICK=web.AppKey('pick',PickGame)
 async def pick_api(request):
 	g=request.app[PICK];uid=request[APUS].id
-	if request.method=='POST':st=await g.play(uid,await req_bod(request))
+	if request.method=='POST':st=await g.play(uid,await req_bod(request));request.app[ARENA].changed.set()
 	else:st=g.state(uid)
 	return web.json_response({**st,'now':time.time(),'balance':get_user(uid)['balance']})
-def rnd_upd(app):ar=app[ARENA].get_public_state();cr=app[CRASH].round;co={'pick':app[PICK].count(),'arena':len(ar['players'])if ar['status']!='finished'else 0,'crash':sum(not p['payout']for p in cr['players'])if cr and not cr['settled']else 0};return{'type':'round_update','round':ar,'playing':co}
+def rnd_upd(app,raw=False):ar=app[ARENA].round_state()if raw else app[ARENA].get_public_state();cr=app[CRASH].round;co={'pick':app[PICK].count(),'arena':len(ar['players'])if ar['status']!='finished'else 0,'crash':sum(not p['payout']for p in cr['players'])if cr and not cr['settled']else 0};return{'type':'round_update','round':ar,'playing':co}
 async def are_act(request):return web.json_response(rnd_upd(request.app))
 async def are_joi(request):
 	usr=request[APUS]
@@ -6761,7 +6790,7 @@ async def are_joi(request):
 	bo=await req_bod(request)
 	try:request.app[ARENA].join(int(request.match_info['round_id']),usr,bo.get('amount'))
 	except ValueError as exc:raise web.HTTPBadRequest(text=str(exc))
-	return await are_act(request)
+	request.app[ARENA].changed.set();return await are_act(request)
 async def are_his(request):ro=conn.execute('SELECT data FROM arena_history ORDER BY round_id DESC LIMIT 30');return web.json_response({'history':[pub_pla(json.loads(row[0]),request.app[ARENA].hidden)for row in ro]})
 async def are_rep(request):
 	row=conn.execute('SELECT data FROM arena_history WHERE round_id = ?',(request.match_info['round_id'],)).fetchone()
@@ -6774,7 +6803,7 @@ async def are_soc(request):
 	try:
 		ar.touch_user(uid);ar.sockets.add(ws);await ws.send_json(rnd_upd(request.app))
 		async for msg in ws:
-			if msg.data=='crash':request.app[CRASH].viewers[ws]=uid
+			if msg.data=='crash':request.app[CRASH].viewers[ws]=uid;request.app[CRASH].changed.set()
 			elif msg.data=='leave_crash':request.app[CRASH].viewers.pop(ws,None)
 			elif msg.data=='ping':
 				try:app_ses(request)
@@ -6788,22 +6817,30 @@ async def are_tic(app):
 		try:
 			ar.advance()
 			if ar.sockets:
-				up=rnd_upd(app);st=up['round'];key=st['id'],st['status'],st['totalBank'],st['timeLeft'],st['onlineCount'],ar.privacy_version,up['playing']['crash'],up['playing']['pick']
-				if key!=la:la=key;pa=json.dumps(up,ensure_ascii=False);await asyncio.gather(*(asyncio.wait_for(ws.send_str(pa),1)for ws in tuple(ar.sockets)),return_exceptions=True)
+				up=rnd_upd(app,True);st=up['round'];key=st['id'],st['status'],st['totalBank'],st['timeLeft'],st['onlineCount'],ar.privacy_version,up['playing']['crash'],up['playing']['pick']
+				if key!=la:la=key;up['round']=pub_pla(st,ar.hidden);pa=json.dumps(up,ensure_ascii=False);await asyncio.gather(*(asyncio.wait_for(ws.send_str(pa),1)for ws in tuple(ar.sockets)),return_exceptions=True)
 		except Exception:logging.exception('Arena update failed')
-		await asyncio.sleep(.5)
+		await wait_tick(ar.changed,.5)
 async def are_lif(app):
 	ti=asyncio.create_task(are_tic(app));cr=asyncio.create_task(cra_tic(app))
 	try:yield
 	finally:ti.cancel();cr.cancel();await asyncio.gather(ti,cr,return_exceptions=True)
 async def clo_as(app):await asyncio.gather(*(ws.close(code=1001)for ws in tuple(app[ARENA].sockets)),return_exceptions=True)
+@lru_cache(maxsize=20)
+def packed(data):return gzip.compress(data,compresslevel=4,mtime=0),hashlib.sha256(data).hexdigest()
+def asset(req,data,mime,cache='no-cache'):
+	z,tag=packed(data)
+	h={'Cache-Control':cache,'Vary':'Accept-Encoding','ETag':'W/"'+tag+'"'}
+	if any(t.value in(tag,'*')for t in req.if_none_match or ()):return web.Response(status=304,headers=h)
+	if re.search(r'(?:^|,)\s*gzip\s*(?:,|$|;\s*q=(?:1(?:\.0*)?|0?\.\d*[1-9]\d*)\s*(?:,|$))',req.headers.get('Accept-Encoding',''),re.I):h['Content-Encoding']='gzip';data=z
+	return web.Response(body=data,content_type=mime,headers=h)
 class Rotator:
 	def __init__(self,origin):self.links={'APP_URL':origin+'/app','APP_LOGO':origin+'/static/logo.svg','BOT_URL':'https://t.me/'+BNAME.lstrip('@')};self.files=[JSR/nm for nm in('2minesg.html',*JSF)];self.versions={};self.lock=asyncio.Lock();self.refresh(self.timestamps())
 	def timestamps(self):return tuple(pa.stat().st_mtime_ns for pa in self.files)
 	def refresh(self,mtimes):
 		sc=build_js();ht=self.files[0].read_text(encoding='utf-8')
 		for(key,url)in self.links.items():ht=ht.replace(f'"{key}"',json.dumps(url).replace('<','\\u003c'))
-		self.filename=f"indexapp_{secrets.token_hex(6)}.js";self.html=ht.replace('/indexapp_mines.js','/'+self.filename);self.versions[self.filename]=sc
+		self.filename=f"indexapp_{secrets.token_hex(6)}.js";self.html=ht.replace('/indexapp_mines.js','/'+self.filename).encode();self.versions[self.filename]=sc
 		if len(self.versions)>3:del self.versions[next(iter(self.versions))]
 		self.mtimes=mtimes;self.expires=time.monotonic()+60
 	async def update(self):
@@ -6811,7 +6848,7 @@ class Rotator:
 			mt=self.timestamps()
 			if mt!=self.mtimes:await asyncio.to_thread(self.refresh,mt)
 			elif time.monotonic()>=self.expires:self.refresh(mt)
-	async def index(self,request):await self.update();return web.Response(text=self.html,content_type='text/html',headers={'Cache-Control':'no-store'})
+	async def index(self,request):await self.update();return asset(request,self.html,'text/html','no-store')
 	async def javascript(self,request):
 		await self.update();nm=request.match_info.get('filename')
 		if not nm:
@@ -6820,15 +6857,16 @@ class Rotator:
 			if ad not in API_IPS:raise web.HTTPForbidden()
 			nm=self.filename
 		if nm not in self.versions:raise web.HTTPNotFound()
-		return web.Response(body=self.versions[nm],content_type='application/javascript',headers={'Cache-Control':'private, no-cache'})
+		return asset(request,self.versions[nm],'application/javascript','private, no-cache')
 def reg_ga(app):
-	ro=Path(BADI)/'public';mi=ro/'mine';as2={p.name:p for p in mi.iterdir()if p.suffix in{'.jpg','.png','.css'}};co=build_js(MJF)
-	async def pick_page(request):return web.FileResponse(mi/'index.html',headers={'Cache-Control':'no-store'})
-	async def pick_script(request):return web.Response(body=co,content_type='application/javascript',headers={'Cache-Control':'no-cache'})
+	ro=Path(BADI)/'public';mi=ro/'mine';as2={p.name:p for p in mi.iterdir()if p.suffix in{'.jpg','.png','.css'}};co=build_js(MJF);page=(mi/'index.html').read_bytes();css=(mi/'falling.css').read_bytes();lib=(ro/'lottie_light.min.js').read_bytes();style=(ro/'m.css').read_bytes()
+	async def pick_page(request):return asset(request,page,'text/html','no-store')
+	async def pick_script(request):return asset(request,co,'application/javascript')
 	async def pick_asset(request):
 		pa=as2.get(request.match_info['file'])
 		if not pa:raise web.HTTPNotFound()
-		ca='no-cache'if pa.suffix=='.css'else'public, max-age=31536000, immutable';return web.FileResponse(pa,headers={'Cache-Control':ca})
+		if pa.suffix=='.css':return asset(request,css,'text/css')
+		return web.FileResponse(pa,headers={'Cache-Control':'public, max-age=31536000, immutable'})
 	app.router.add_get('/app/pick',pick_page);app.router.add_get('/assets/falling.js',pick_script);app.router.add_get('/assets/{file}',pick_asset);an={}
 	for nm in('rocket','explosion','mask','games','tasks','profile','settings'):
 		with zipfile.ZipFile(ro/'animations'/f"{nm}.lottie")as ar:an[nm]=gzip.compress(ar.read('animations/animation.json'),compresslevel=2)
@@ -6836,7 +6874,11 @@ def reg_ga(app):
 		nm=request.match_info['name']
 		if nm not in an:raise web.HTTPNotFound()
 		return web.Response(body=an[nm],content_type='application/json',headers={'Content-Encoding':'gzip','Cache-Control':'public, max-age=86400'})
-	async def frontend(request):nm=request.match_info['file'];ca='public, max-age=86400'if nm in('snow.svg','anon.png')else'no-cache';return web.FileResponse(ro/nm,headers={'Cache-Control':ca})
+	async def frontend(request):
+		nm=request.match_info['file']
+		if nm=='lottie_light.min.js':return asset(request,lib,'application/javascript')
+		if nm=='m.css':return asset(request,style,'text/css')
+		ca='public, max-age=86400'if nm in('snow.svg','anon.png')else'no-cache';return web.FileResponse(ro/nm,headers={'Cache-Control':ca})
 	app.router.add_get('/animations/{name:[a-z]+}.json',animation);app.router.add_get('/static/{file:arena\\.jpg|crash\\.jpg|pick\\.jpg|anon\\.png|snow\\.svg|m\\.css|logo\\.svg|lottie_light\\.min\\.js}',frontend)
 def reg_app(app,endpoint):
 	dp['miniapp_url']=endpoint._replace(path='/app').geturl();or2=endpoint._replace(path='').geturl();as2=Rotator(or2);app[ARENA]=ArenaEngine();app[CRASH]=CrashGame();app[PICK]=PickGame();reg_ga(app);app[ARENA].origin=or2;sc=json.loads((Path(BADI)/'schema.json').read_text(encoding='utf-8'));sc['servers']=[{'url':app[ARENA].origin}]
