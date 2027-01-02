@@ -136,6 +136,40 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(url, "https://example.org:8443/app" + ("?view=tasks" if "earn" in command else ""))
                 api.reset_mock()
 
+    async def test_upgrade(self):
+        self.enterContext(patch.object(main, "ref_game"))
+        uid=813
+        auth=headers(uid)
+        with self.db:
+            self.db.execute("INSERT INTO users(user_id,balance,first_name) VALUES(?,1000,'User')",(uid,))
+        url="/api/upgrade"
+        self.assertEqual((await self.client.get(url)).status,401)
+        body={"seq":1,"chance":500,"amount":100,"speed":"turbo","win":True,"payout":9999}
+        for key,value in [("chance",19),("chance",801),("chance",25.0),("amount",True),("amount",0),("speed","invalid")]:
+            r=await self.client.post(url,headers=auth,json={**body,key:value})
+            self.assertEqual(r.status,400)
+        self.assertEqual((await self.client.post(url,headers=auth,json=dict(body,amount=1001))).status,409)
+        with patch.object(main.secrets,"token_hex",side_effect=["11"*12,"22"*32]):
+            r=await self.client.post(url,headers=auth,json=body)
+        d=await r.json()
+        result=d["result"]
+        roll=int(hmac.new(b"22"*32,("U"+"11"*12).encode(),hashlib.sha256).hexdigest()[:13],16)/16**13*100
+        self.assertEqual(result["roll"],roll)
+        self.assertEqual(result["multiplier"],1.88)
+        self.assertEqual(d["balance"],900+(188 if .0946<=roll<=50 else 0))
+        retry=await self.client.post(url,headers=auth,json=body)
+        self.assertEqual(await retry.json(),d)
+        self.assertEqual(main.user_stat(uid)["upgrade"],1)
+        self.assertEqual((await self.client.post(url,headers=auth,json=dict(body,amount=200))).status,409)
+        self.assertEqual((await self.client.post(url,headers=auth,json=dict(body,seq=2))).status,409)
+        self.assertEqual((await (await self.client.get(url+"?mine=1",headers=headers(814))).json())["history"],[])
+        await self.client.post("/api/anonymous",headers=auth,json={"anonymous":True})
+        rows=(await (await self.client.get(url+"?q="+result["roundId"],headers=headers(814))).json())["history"]
+        self.assertEqual(rows[0]["name"],"Аноним")
+        self.assertNotIn("uid",rows[0])
+        self.assertEqual((await self.client.get("/app/upgrade")).status,200)
+        self.assertEqual((await self.client.get("/upgrade/up.js")).status,200)
+
     async def test_pick_assets(self):
         page = await (await self.client.get("/app/pick")).text()
         self.assertIn('/assets/falling.css', page)
@@ -310,7 +344,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status, 200)
         other = await (await self.client.get("/api/crash", headers=headers(83))).json()
         self.assertIsNone(other["mine"])
-        self.assertEqual(main.rnd_upd(self.client.server.app)["playing"], {"crash": 2, "arena": 0, "pick": 0})
+        self.assertEqual(main.rnd_upd(self.client.server.app)["playing"], {"crash": 2, "arena": 0, "pick": 0, "upgrade": 0})
         public = other["crash"]
         self.assertIsNone(public["point"])
         self.assertNotIn("seed", public)
@@ -349,7 +383,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
         await ws.send_str("ping")
         update = await ws.receive_json(timeout=2)
         self.assertEqual(update["round"]["status"], "waiting")
-        self.assertEqual(update["playing"], {"arena": 0, "crash": 0, "pick": 0})
+        self.assertEqual(update["playing"], {"arena": 0, "crash": 0, "pick": 0, "upgrade": 0})
         for uid in (41, 42):
             self.assertEqual((await self.client.get("/api/me", headers=headers(uid))).status, 200)
             with self.db:
@@ -358,7 +392,7 @@ class MiniAppTests(unittest.IsolatedAsyncioTestCase):
                                               json={"amount": 1500, "user_id": 999})
             self.assertEqual(response.status, 200)
         active = await self.client.get("/rounds/active", headers=headers(42))
-        self.assertEqual((await active.json())["playing"], {"arena": 2, "crash": 0, "pick": 0})
+        self.assertEqual((await active.json())["playing"], {"arena": 2, "crash": 0, "pick": 0, "upgrade": 0})
         for path, amount in (("/rounds/2/join", 1000), ("/rounds/1/join", 9000), ("/rounds/1/join", -1)):
             response = await self.client.post(path, headers=headers(41), json={"amount": amount})
             self.assertEqual(response.status, 400)

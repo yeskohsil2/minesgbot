@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="426" viewBox="0 0 1280 426">
+<defs>
+<linearGradient id="t" x2="0" y2="1"><stop stop-color="white"/><stop offset=".53" stop-color="#fff9ef"/><stop offset=".54" stop-color="#ffe132"/><stop offset="1" stop-color="#ffc200"/></linearGradient>
+<linearGradient id="a" x2="0" y2="1"><stop stop-color="#fff333"/><stop offset="1" stop-color="#ff8400"/></linearGradient>
+<linearGradient id="d" x2=".3" y2="1"><stop stop-color="#48404b"/><stop offset=".54" stop-color="#191519"/><stop offset="1" stop-color="#0a080b"/></linearGradient>
+<radialGradient id="b" cx=".79" cy=".4"><stop stop-color="#ff7600"/><stop offset=".4" stop-color="#451c0a"/><stop offset="1" stop-color="#0b090c"/></radialGradient>
+<text id="title" font-family="Arial Black,DejaVu Sans,sans-serif" font-weight="900" font-size="142" textLength="708" lengthAdjust="spacingAndGlyphs">АПГРЕЙДЕР</text>
+<g id="coin" stroke-width="6"><ellipse cy="22" rx="72" ry="32" fill="#a34106" stroke="#e46c00"/><ellipse rx="72" ry="32" fill="url(#a)" stroke="#ffeb63"/><ellipse rx="57" ry="24" fill="#bd5704"/><text x="-37" y="13" font-size="42" font-family="sans-serif" font-weight="900" fill="#ffdc14">m¢</text></g>
+</defs>
+<path fill="url(#b)" d="M0 0H1280V426H0Z"/>
+<path fill="#ffcd00" d="M0 0H60L148 82 90 57 124 94 0 39ZM120 0H156L186 58ZM0 110L95 158 0 135ZM183 134L274 163 230 104 390 208ZM734 0H824L757 42 776 10 672 75ZM1280 0H1222L1170 69ZM1280 42V63L1230 85ZM1280 240V271L1218 292ZM581 403Q784 371 890 280Q758 392 581 403"/>
+<path d="M464 107Q438 -4 348 70" stroke="#09060b" stroke-width="38" fill="none"/><path d="M464 107Q438 -4 348 70" stroke="#dad4dc" stroke-width="10" fill="none"/>
+<circle cx="488" cy="216" r="125" fill="url(#d)" stroke="#080509" stroke-width="16"/><circle cx="488" cy="216" r="115" fill="none" stroke="#e6c4ad" stroke-width="5"/><ellipse cx="535" cy="129" rx="23" ry="9" transform="rotate(32 535 129)" fill="white"/>
+<path fill="#ffc900" d="M325 25L344 55 370 30 362 62 398 71 370 82 385 110 350 95 344 128 327 96 299 116 311 89 281 89 309 69 291 48 326 57ZM554 90L568 36 591 44 564 92ZM579 100L617 59 634 77 585 110ZM600 122L641 101 648 119 603 131Z"/>
+<g transform="translate(1023 214)">
+<circle r="196" fill="url(#d)" stroke="url(#a)" stroke-width="9"/><circle r="161" fill="#0c090e" stroke="#070408" stroke-width="40"/>
+<circle r="152" fill="none" stroke="#241d23" stroke-dasharray="10 17" stroke-width="10"/>
+<circle r="130" fill="url(#d)" stroke="#544547" stroke-width="4"/>
+<path d="M-151 0A151 151 0 0 0 151 0" fill="none" stroke="url(#a)" stroke-width="27"/>
+<path d="M-109 105Q0 201 109 105" fill="none" stroke="#ff4110" stroke-width="25"/>
+<path d="M-62 -10V-42L0 -90 62 -42V-10L0 -57ZM-62 55V23L0 -25 62 23V55L0 8ZM-10 167V140H-28L0 107 28 140H10V167Z" fill="url(#a)" stroke="#ffce25" stroke-linejoin="round" stroke-width="4"/></g>
+<g transform="translate(76 307) rotate(-2) skewX(-14)" stroke-linejoin="round">
+<use href="#title" stroke="#ffcf00" stroke-width="58"/><use href="#title" stroke="#060407" stroke-width="43"/><use href="#title" fill="url(#t)" stroke="url(#t)" stroke-width="6"/></g>
+<path fill="#f6efec" d="M0 278Q55 299 27 346Q63 351 64 380Q121 360 157 426H0ZM341 426Q369 383 424 409Q457 355 542 426ZM1180 426Q1217 297 1280 294V426Z"/>
+<use href="#coin" transform="translate(179 384) rotate(-14)"/><use href="#coin" transform="translate(306 396) rotate(-15)"/><use href="#coin" transform="translate(24 417) rotate(9)"/><use href="#coin" transform="translate(1220 383)"/><use href="#coin" transform="translate(1220 356)"/><use href="#coin" transform="translate(1127 418) rotate(7)"/>
+</svg>

@@ -9,7 +9,7 @@ keys=dict(WEBHOOK_URL='WURL',WEBHOOK_SECRET='WSEC',BOT_TOKEN='BTOK',BOT_USERNAME
  UNRESTRICTED_OWNER_ID='OID',ADMIN_LOG_CHAT_ID='ALID',ADMIN_LOG_INTERVAL='ALINT',
  owners_raw='own_raw',OWNER_IDS='OWID',BASE_DIR='BADI',SQLITE_DB_PATH='DBP',ALLOWED_API_IPS='API_IPS')
 cfg=set(keys.values())|{'HOST','PORT','ADMINS'}
-files=['localization.py','public/shaft.js','public/mine/falling.js','public/mine/shared.js',
+files=['2minesg.html','public/m.css','public/games.js','public/pick.js','public/upgrade','localization.py','public/shaft.js','public/mine/falling.js','public/mine/shared.js',
  'public/mine/index.html','public/mine/falling.css']
 
 def settings(code):

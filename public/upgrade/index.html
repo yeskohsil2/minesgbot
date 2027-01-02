@@ -1,0 +1,29 @@
+<!doctype html><html lang="ru"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Апгрейдер · Mines</title>
+<link rel="stylesheet" href="/upgrade/up.css"><script src="/upgrade/up.js" defer></script>
+<body><main><header><button id="back">‹ Игры</button><strong><img width="34" height="34" src="/upgrade/icon.png" alt="">Апгрейдер</strong><button id="help" aria-label="Как играть">?</button></header>
+<div class="upgrade-stage"><div id="upgradeRingBox" class="upgrade-ring-box"></div>
+<div class="stats"><div>Множитель<b id="mult"></b></div><div>Выплата<b id="pay"></b></div></div></div>
+<div id="note" role="status"></div>
+<fieldset id="controls" disabled>
+<div class="upg-seg" id="mode"><button class="on">Вручную</button><button>Автоигра</button></div>
+<div class="gv-label"><label for="bet">Ставка, m¢</label><button id="balance">— m¢</button></div>
+<div id="amount"><button>MIN</button><button>½</button><input type="text" inputmode="numeric" id="bet" autocomplete="off" value="100"><button>2×</button><button>MAX</button></div>
+<div class="gv-label"><label for="chance">Фактический шанс</label><output for="chance" id="pct"></output></div>
+<div class="upgrade-chance-row" id="presets"><button>10%</button><button>25%</button><button>50%</button><button>75%</button></div>
+<input type="range" class="upgrade-slider" id="chance" aria-label="Шанс победы" step="0.1" min="2" max="80" value="50">
+<div id="speed"></div>
+<div id="auto" hidden><div class="gv-label">Раундов</div><div class="upg-seg" id="count"></div>
+<label><input type="checkbox" id="first"> До первой победы</label>
+<details><summary>Настройки серии</summary>
+<label>После проигрыша<select id="loss"><option value="same">Без изменений</option><option value="up">Увеличить на %</option></select><input type="number" min="0" max="1000" value="100" id="lossPct" aria-label="Рост после проигрыша" hidden></label>
+<label>После выигрыша<select id="win"><option value="same">Без изменений</option><option value="reset">Начальная</option><option value="up">Увеличить на %</option></select><input type="number" min="0" max="1000" value="50" id="winPct" aria-label="Рост после победы" hidden></label>
+<label>Предел ставки<input type="number" min="1" id="cap" placeholder="m¢"></label>
+<label>Цель по прибыли<input type="number" min="1" id="profit" placeholder="m¢"></label>
+<label>Предел убытка<input type="number" min="1" id="stop" placeholder="m¢"></label>
+<label>Крупная выплата<input type="number" min="1" id="big" placeholder="m¢"></label></details></div></fieldset>
+<button id="start" disabled>Загрузка…</button>
+<section><div class="row"><strong>🔥 Последние игры</strong><div id="scope" class="upg-seg"><button class="on">Все</button><button>Мои</button></div></div>
+<input id="search" type="search" placeholder="Поиск по ID раунда" maxlength="26" aria-label="Поиск по ID"><div id="history"></div></section>
+</main><dialog id="modal"><div class="row"><strong id="title"></strong><button id="close" aria-label="Закрыть">×</button></div>
+<div id="rules"><p>Выбери ставку и шанс от 2 до 80%. Можно потянуть за кольцо или двигать ползунок.</p><p>Выплата равна ставке × (94 / шанс). Множитель округляется до четырёх знаков, выплата — вниз до целого m¢. Ставка входит в выплату.</p><p>Победа, если число Roll от 0,0946 до выбранного процента включительно. Значения ниже 0,0946 всегда проигрывают, поэтому фактический шанс на 0,0946 процентного пункта ниже указанного.</p><p>Автоигра делает до 100 ставок. Закрытие или сворачивание останавливает серию после начатого раунда. В истории нажми на раунд для повтора и проверки.</p></div>
+<div id="proof"><div class="upgrade-ring-box small" id="replay"></div><p id="summary"></p><small><img width="30" height="30" src="/upgrade/fair.png" alt="">ID раунда</small><code id="rid"></code><small>Хэш SHA-256</small><code id="hash"></code><small>Сид сервера</small><code id="seed"></code><p id="check"></p><small>Первые 13 символов HMAC-SHA256 с ключом-сидом и сообщением ID преобразуются из hex в число и умножаются на 100 / 16¹³.</small></div></dialog></body></html>
